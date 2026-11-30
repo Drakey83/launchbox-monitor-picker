@@ -14,7 +14,6 @@ namespace LaunchBoxMonitorPicker.Win32;
 /// </summary>
 public sealed class Win32WindowService : IWindowService
 {
-    private static readonly TimeSpan BlockingCallTimeout = TimeSpan.FromMilliseconds(750);
     private readonly ILogger<Win32WindowService> _logger;
 
     public Win32WindowService(ILogger<Win32WindowService> logger) => _logger = logger;
@@ -63,6 +62,12 @@ public sealed class Win32WindowService : IWindowService
         return ok;
     }
 
+    public bool Raise(nint handle) =>
+        IsWindow(handle) && SetWindowPos(handle, 0 /* HWND_TOP */, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
+
+    public bool SetTopmost(nint handle, bool topmost) =>
+        IsWindow(handle) && SetWindowPos(handle, topmost ? -1 /* HWND_TOPMOST */ : -2 /* HWND_NOTOPMOST */, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
+
     public bool ShowNormal(nint handle) => IsWindow(handle) && ShowWindowAsync(handle, SW_RESTORE);
 
     public bool Maximize(nint handle) => IsWindow(handle) && ShowWindowAsync(handle, SW_MAXIMIZE);
@@ -74,15 +79,40 @@ public sealed class Win32WindowService : IWindowService
             return false;
         }
 
-        // SetWindowLongPtr sends WM_STYLECHANGING synchronously; guard against a hung window with a timeout.
-        return RunWithTimeout(() =>
+        // SetWindowLongPtr sends WM_STYLECHANGING synchronously, and an emulator that is still starting
+        // up can take a while to answer. Do it on a worker thread and never wait for it: the routing
+        // tick carries on, and a later move picks up the new frame (SWP_FRAMECHANGED).
+        _ = Task.Run(() =>
         {
-            var style = (long)GetWindowLongPtr(handle, GWL_STYLE);
-            var exStyle = (long)GetWindowLongPtr(handle, GWL_EXSTYLE);
-            SetWindowLongPtr(handle, GWL_STYLE, (nint)WindowStyleMath.BorderlessStyle(style));
-            SetWindowLongPtr(handle, GWL_EXSTYLE, (nint)WindowStyleMath.BorderlessExStyle(exStyle));
-            return true;
+            try
+            {
+                var style = (long)GetWindowLongPtr(handle, GWL_STYLE);
+                var exStyle = (long)GetWindowLongPtr(handle, GWL_EXSTYLE);
+                SetWindowLongPtr(handle, GWL_STYLE, (nint)WindowStyleMath.BorderlessStyle(style));
+                SetWindowLongPtr(handle, GWL_EXSTYLE, (nint)WindowStyleMath.BorderlessExStyle(exStyle));
+                SetWindowPos(handle, 0, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED | SWP_ASYNCWINDOWPOS);
+            }
+            catch (Exception ex) when (ex is ExternalException or InvalidOperationException)
+            {
+                _logger.LogDebug(ex, "Removing the frame of {Handle:X} failed", handle);
+            }
         });
+        return true;
+    }
+
+    /// <summary>
+    /// Makes one of our own windows a backdrop: never activated, click-through, not in Alt+Tab.
+    /// Then sizes it to <paramref name="bounds"/> and puts it directly below <paramref name="gameWindow"/>.
+    /// </summary>
+    public static void ConfigureBackdrop(nint backdrop, nint gameWindow, PixelRect bounds)
+    {
+        const long WS_EX_NOACTIVATE = 0x08000000;
+        const long WS_EX_TRANSPARENT = 0x00000020;
+        var exStyle = (long)GetWindowLongPtr(backdrop, GWL_EXSTYLE);
+        SetWindowLongPtr(backdrop, GWL_EXSTYLE, (nint)(exStyle | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT | WindowStyleMath.WS_EX_TOOLWINDOW));
+
+        // hWndInsertAfter = game window places the backdrop immediately below it in the z-order.
+        SetWindowPos(backdrop, gameWindow, bounds.X, bounds.Y, bounds.Width, bounds.Height, SWP_NOACTIVATE | SWP_FRAMECHANGED | SWP_NOOWNERZORDER);
     }
 
     public bool SendHotkey(nint handle, FullscreenHotkey hotkey)
@@ -144,26 +174,6 @@ public sealed class Win32WindowService : IWindowService
         }
 
         return GetForegroundWindow() == handle;
-    }
-
-    private bool RunWithTimeout(Func<bool> action)
-    {
-        var task = Task.Run(action);
-        try
-        {
-            if (task.Wait(BlockingCallTimeout))
-            {
-                return task.Result;
-            }
-
-            _logger.LogWarning("Window call timed out after {Timeout} ms; the window may be hung", BlockingCallTimeout.TotalMilliseconds);
-            return false;
-        }
-        catch (AggregateException ex)
-        {
-            _logger.LogWarning(ex.InnerException, "Window call failed");
-            return false;
-        }
     }
 
     private static WindowInfo? Describe(nint handle, nint foreground)

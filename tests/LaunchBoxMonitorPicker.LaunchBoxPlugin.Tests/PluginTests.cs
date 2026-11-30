@@ -32,6 +32,12 @@ public class PluginTests
 
         public Func<string, bool>? Throw { get; set; }
 
+        public bool SendAndWait(string line, TimeSpan timeout)
+        {
+            Send(line);
+            return true;
+        }
+
         public void Send(string line)
         {
             if (Throw?.Invoke(line) == true)
@@ -102,11 +108,48 @@ public class PluginTests
     }
 
     [Fact]
+    public void Before_launch_is_sent_synchronously()
+    {
+        var sender = new RecordingSender();
+        var forwarder = new LaunchEventForwarder(sender, Context);
+        forwarder.Forward(LaunchEventKind.BeforeLaunch, new FakeGame(), null, null);
+
+        // Already sent when Forward returns: the launch waits for the helper.
+        Assert.Single(sender.Lines);
+    }
+
+    [Fact]
+    public async Task Before_launch_waits_for_the_real_pipe_acknowledgement()
+    {
+        var pipeName = "lbmp-ack-" + Guid.NewGuid().ToString("N");
+        // Minimal stand-in for the helper: read one line, work for 300 ms, acknowledge.
+        var server = Task.Run(async () =>
+        {
+            await using var pipe = new System.IO.Pipes.NamedPipeServerStream(pipeName, System.IO.Pipes.PipeDirection.InOut, 1, System.IO.Pipes.PipeTransmissionMode.Byte, System.IO.Pipes.PipeOptions.Asynchronous | System.IO.Pipes.PipeOptions.CurrentUserOnly);
+            await pipe.WaitForConnectionAsync();
+            using var reader = new StreamReader(pipe, leaveOpen: true);
+            await reader.ReadLineAsync();
+            await Task.Delay(300);
+            var ack = System.Text.Encoding.UTF8.GetBytes("ok\n");
+            await pipe.WriteAsync(ack);
+            await pipe.FlushAsync();
+        });
+        var sender = new PipeEventSender(pipeName);
+
+        var started = DateTime.UtcNow;
+        var acknowledged = sender.SendAndWait(new LaunchEventMessage { Kind = LaunchEventKind.BeforeLaunch }.Serialize(), TimeSpan.FromSeconds(5));
+
+        Assert.True(acknowledged);
+        Assert.True(DateTime.UtcNow - started >= TimeSpan.FromMilliseconds(250), "should have waited for the handler");
+        await server.WaitAsync(TimeSpan.FromSeconds(5));
+    }
+
+    [Fact]
     public void Pipe_sender_returns_quickly_when_helper_is_not_running()
     {
         var sender = new PipeEventSender("lbmp-nobody-listens-" + Guid.NewGuid().ToString("N"));
         var started = DateTime.UtcNow;
-        sender.Send("{}");
+        Assert.False(sender.SendAndWait("{}", TimeSpan.FromSeconds(10)));
         Assert.True(DateTime.UtcNow - started < TimeSpan.FromSeconds(3));
     }
 

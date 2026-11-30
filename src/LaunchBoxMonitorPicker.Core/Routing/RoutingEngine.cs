@@ -31,6 +31,9 @@ public sealed class RoutingEngine : IDisposable
     private readonly object _gate = new();
     private readonly Dictionary<int, GameSession> _sessions = [];
     private readonly Dictionary<GameSession, string> _modeSwitchedMonitors = [];
+    private readonly IBackdropService? _backdrop;
+    private readonly PrimaryMonitorSwitcher? _primarySwitcher;
+    private readonly HashSet<GameSession> _primaryHolders = [];
     private ITimer? _timer;
     private bool _paused;
 
@@ -42,8 +45,12 @@ public sealed class RoutingEngine : IDisposable
         DisplayModeSwitcher modeSwitcher,
         INotificationService notifications,
         TimeProvider time,
-        ILoggerFactory loggerFactory)
+        ILoggerFactory loggerFactory,
+        IBackdropService? backdrop = null,
+        PrimaryMonitorSwitcher? primarySwitcher = null)
     {
+        _backdrop = backdrop;
+        _primarySwitcher = primarySwitcher;
         _settings = settings;
         _monitors = monitors;
         _windows = windows;
@@ -57,6 +64,9 @@ public sealed class RoutingEngine : IDisposable
 
     /// <summary>Raised (on a background thread) when pause state or the set of active games changes.</summary>
     public event EventHandler? StatusChanged;
+
+    /// <summary>Raised (on a background thread) for every BeforeLaunch event, even while paused.</summary>
+    public event EventHandler<LaunchEventMessage>? GameLaunching;
 
     public bool IsPaused
     {
@@ -129,6 +139,7 @@ public sealed class RoutingEngine : IDisposable
             {
                 case LaunchEventKind.BeforeLaunch:
                     StartSession(message);
+                    GameLaunching?.Invoke(this, message);
                     break;
                 case LaunchEventKind.AfterLaunch:
                     bool exists;
@@ -208,9 +219,11 @@ public sealed class RoutingEngine : IDisposable
         {
             _sessions.Clear();
             _modeSwitchedMonitors.Clear();
+            _primaryHolders.Clear();
         }
 
         _modeSwitcher.RestoreAll();
+        _primarySwitcher?.RestoreAll();
     }
 
     public void Dispose() => Shutdown();
@@ -268,11 +281,24 @@ public sealed class RoutingEngine : IDisposable
             settings.EffectiveEmulatorProfiles(),
             options,
             _time,
-            _loggerFactory.CreateLogger<GameSession>());
+            _loggerFactory.CreateLogger<GameSession>())
+        {
+            Backdrop = _backdrop,
+        };
 
         lock (_gate)
         {
             _sessions[message.LaunchBoxProcessId] = session;
+
+            // Done before the plugin lets LaunchBox start the game, so the emulator opens directly
+            // on the game monitor. Never on a fallback monitor.
+            if (settings.MakeGameMonitorPrimary && _primarySwitcher is not null && !plan.Target.IsPrimary &&
+                plan.MatchKind is MonitorMatchKind.Exact or MonitorMatchKind.SameModel &&
+                _primarySwitcher.Apply(plan.Target))
+            {
+                _primaryHolders.Add(session);
+            }
+
             if (plan.ModeSwitch is { } mode &&
                 _modeSwitcher.Apply(plan.Target, new DisplayMode(mode.Width, mode.Height, mode.RefreshHz)))
             {
@@ -288,6 +314,11 @@ public sealed class RoutingEngine : IDisposable
         if (_modeSwitchedMonitors.Remove(session, out var devicePath))
         {
             _modeSwitcher.Release(devicePath);
+        }
+
+        if (_primaryHolders.Remove(session))
+        {
+            _primarySwitcher?.Release();
         }
     }
 

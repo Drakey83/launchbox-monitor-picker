@@ -54,12 +54,17 @@ public class GameSessionTests
         MaxCorrections = 3,
     };
 
+    private readonly FakeBackdropService _backdrop = new();
+
     private GameSession CreateSession(WindowPresentation presentation = WindowPresentation.Fullscreen, GameSessionOptions? options = null)
     {
         var plan = new RoutePlan { ShouldRoute = true, Target = Crt, Presentation = presentation };
         return new GameSession(
             "Test Game", LaunchBoxPid, Start, plan, _windows, _processes, _monitors,
-            EmulatorProfile.Defaults(), options ?? FastOptions, _time, NullLogger.Instance);
+            EmulatorProfile.Defaults(), options ?? FastOptions, _time, NullLogger.Instance)
+        {
+            Backdrop = _backdrop,
+        };
     }
 
     private void LaunchEmulator(string exePath, PixelRect bounds, string cls = "SDL_app")
@@ -236,7 +241,7 @@ public class GameSessionTests
         LaunchEmulator(Dosbox074, Crt.Bounds);
         Run(session, _time, TimeSpan.FromSeconds(2));
         Assert.Equal(GameSessionState.Placed, session.State);
-        Assert.Empty(_windows.Calls);
+        Assert.Equal([$"Topmost {GameWindow} True"], _windows.Calls);
     }
 
     [Fact]
@@ -435,5 +440,115 @@ public class GameSessionTests
         Assert.Equal(GameSessionState.Placed, session.State);
         Assert.Equal(640, _windows.Get(GameWindow).Bounds.Width);
         Assert.DoesNotContain($"RemoveFrame {GameWindow}", _windows.Calls);
+    }
+
+    [Fact]
+    public void Size_locked_sdl1_window_is_centred_on_the_crt_with_a_backdrop()
+    {
+        // Real behaviour of DOSBox 0.74: it moves, but keeps its 640x400 window whatever size it is asked for.
+        _windows.SizeLocked = true;
+        var session = CreateSession();
+        LaunchEmulator(Dosbox074, new PixelRect(1400, 480, 640, 400));
+
+        Run(session, _time, TimeSpan.FromSeconds(4));
+
+        Assert.Equal(GameSessionState.Placed, session.State);
+        Assert.Equal(new PixelRect(0, 0, 640, 400).CenteredIn(Crt.Bounds), _windows.Get(GameWindow).Bounds);
+        var shown = Assert.Single(_backdrop.Shown);
+        Assert.Equal(Crt.Bounds, shown.Bounds);
+        Assert.Equal(GameWindow, shown.Above);
+        Assert.Equal(1, _backdrop.Visible);
+    }
+
+    [Fact]
+    public void Size_locked_window_is_recentred_when_the_game_changes_video_mode()
+    {
+        _windows.SizeLocked = true;
+        var session = CreateSession();
+        LaunchEmulator(Dosbox074, new PixelRect(1400, 480, 640, 400));
+        Run(session, _time, TimeSpan.FromSeconds(4));
+
+        // The game switches to 640x480; SDL keeps the top-left corner.
+        _windows.Update(GameWindow, w => w with { Bounds = w.Bounds with { Height = 480 } });
+        Run(session, _time, TimeSpan.FromSeconds(2));
+
+        Assert.Equal(new PixelRect(0, 0, 640, 480).CenteredIn(Crt.Bounds), _windows.Get(GameWindow).Bounds);
+        Assert.Equal(GameSessionState.Placed, session.State);
+    }
+
+    [Fact]
+    public void Backdrop_is_removed_when_the_game_exits()
+    {
+        _windows.SizeLocked = true;
+        var session = CreateSession();
+        LaunchEmulator(Dosbox074, new PixelRect(1400, 480, 640, 400));
+        Run(session, _time, TimeSpan.FromSeconds(4));
+
+        session.RequestEnd();
+        session.Tick();
+
+        Assert.Equal(0, _backdrop.Visible);
+    }
+
+    [Fact]
+    public void No_backdrop_when_window_can_fill_the_monitor()
+    {
+        var session = CreateSession();
+        LaunchEmulator(Dosbox074, new PixelRect(1400, 480, 640, 400));
+        Run(session, _time, TimeSpan.FromSeconds(4));
+        Assert.Empty(_backdrop.Shown);
+    }
+
+    [Fact]
+    public void Frame_that_the_emulator_puts_back_is_removed_again()
+    {
+        _windows.SizeLocked = true;
+        var session = CreateSession();
+        LaunchEmulator(Dosbox074, new PixelRect(1400, 480, 640, 400));
+        Run(session, _time, TimeSpan.FromSeconds(4));
+        var removalsBefore = _windows.Calls.Count(c => c.StartsWith("RemoveFrame", StringComparison.Ordinal));
+
+        // SDL 1.2 re-applies WS_CAPTION when the game changes video mode.
+        _windows.Update(GameWindow, w => w with { HasFrame = true });
+        Run(session, _time, TimeSpan.FromSeconds(1));
+
+        Assert.Equal(removalsBefore + 1, _windows.Calls.Count(c => c.StartsWith("RemoveFrame", StringComparison.Ordinal)));
+        Assert.False(_windows.Get(GameWindow).HasFrame);
+    }
+
+    [Fact]
+    public void Fullscreen_game_is_made_topmost_to_cover_the_taskbar_and_released_on_exit()
+    {
+        var session = CreateSession();
+        LaunchEmulator(Dosbox074, new PixelRect(1400, 480, 640, 480));
+        Run(session, _time, TimeSpan.FromSeconds(5));
+        Assert.Single(_windows.Calls, c => c == $"Topmost {GameWindow} True");
+        Assert.DoesNotContain(_windows.Calls, c => c.StartsWith("Raise", StringComparison.Ordinal));
+
+        session.RequestEnd();
+        session.Tick();
+        Assert.Equal($"Topmost {GameWindow} False", _windows.Calls[^1]);
+    }
+
+    [Fact]
+    public void Borderless_fullscreen_covers_the_whole_monitor_including_the_taskbar_area()
+    {
+        var session = CreateSession();
+        LaunchEmulator(Dosbox074, new PixelRect(1400, 480, 640, 480));
+        Run(session, _time, TimeSpan.FromSeconds(5));
+
+        // Full monitor bounds, not the work area (which excludes the taskbar).
+        Assert.Equal(Crt.Bounds, _windows.Get(GameWindow).Bounds);
+        Assert.NotEqual(Crt.WorkArea, _windows.Get(GameWindow).Bounds);
+    }
+
+    [Fact]
+    public void Windowed_game_is_raised_but_not_topmost()
+    {
+        var session = CreateSession(WindowPresentation.Windowed);
+        LaunchEmulator(Dosbox074, new PixelRect(1400, 480, 640, 480));
+        Run(session, _time, TimeSpan.FromSeconds(5));
+        Assert.Single(_windows.Calls, c => c == $"Raise {GameWindow}");
+        Assert.DoesNotContain(_windows.Calls, c => c.StartsWith("Topmost", StringComparison.Ordinal));
     }
 }

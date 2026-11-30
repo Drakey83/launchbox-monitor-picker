@@ -82,6 +82,9 @@ public sealed class FakeWindowService : IWindowService
     /// <summary>When false, SetBounds is accepted but the window does not move (a stuck/hung window).</summary>
     public bool MovesTakeEffect { get; set; } = true;
 
+    /// <summary>When true, windows move but keep their size (SDL 1.2 emulators lock their window size).</summary>
+    public bool SizeLocked { get; set; }
+
     /// <summary>Simulates the emulator reacting to a fullscreen hotkey. Return the window's new bounds, or null to ignore.</summary>
     public Func<WindowInfo, FullscreenHotkey, PixelRect?>? OnHotkey { get; set; }
 
@@ -109,7 +112,12 @@ public sealed class FakeWindowService : IWindowService
 
         if (MovesTakeEffect)
         {
-            Update(handle, w => w with { Bounds = bounds, IsMaximized = false, IsMinimized = false });
+            Update(handle, w => w with
+            {
+                Bounds = SizeLocked ? bounds with { Width = w.Bounds.Width, Height = w.Bounds.Height } : bounds,
+                IsMaximized = false,
+                IsMinimized = false,
+            });
         }
 
         return true;
@@ -123,6 +131,18 @@ public sealed class FakeWindowService : IWindowService
             Update(handle, w => w with { IsMaximized = false, IsMinimized = false });
         }
 
+        return true;
+    }
+
+    public bool Raise(nint handle)
+    {
+        Calls.Add($"Raise {handle}");
+        return true;
+    }
+
+    public bool SetTopmost(nint handle, bool topmost)
+    {
+        Calls.Add($"Topmost {handle} {topmost}");
         return true;
     }
 
@@ -158,6 +178,35 @@ public sealed class FakeWindowService : IWindowService
         }
 
         return true;
+    }
+}
+
+public sealed class FakeBackdropService : IBackdropService
+{
+    public List<(PixelRect Bounds, nint Above)> Shown { get; } = [];
+
+    public int Hidden { get; private set; }
+
+    public int Visible => Shown.Count - Hidden;
+
+    public IDisposable Show(PixelRect bounds, nint gameWindow)
+    {
+        Shown.Add((bounds, gameWindow));
+        return new Token(this);
+    }
+
+    private sealed class Token(FakeBackdropService owner) : IDisposable
+    {
+        private bool _disposed;
+
+        public void Dispose()
+        {
+            if (!_disposed)
+            {
+                _disposed = true;
+                owner.Hidden++;
+            }
+        }
     }
 }
 

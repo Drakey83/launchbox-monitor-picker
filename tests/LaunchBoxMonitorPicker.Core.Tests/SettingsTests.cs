@@ -196,3 +196,43 @@ public class EmulatorProfileTests
         Assert.True(new EmulatorProfile().MatchesWindowClass("anything"));
     }
 }
+
+public sealed class SettingsServiceTests : IDisposable
+{
+    private readonly TempDir _dir = new();
+
+    public void Dispose() => _dir.Dispose();
+
+    private sealed class FailingStore : ISettingsStore
+    {
+        public string FilePath => "x";
+
+        public AppSettings Load() => new();
+
+        public void Save(AppSettings settings) => throw new IOException("disk full");
+    }
+
+    [Fact]
+    public void Update_persists_and_raises_changed()
+    {
+        var store = new JsonSettingsStore(_dir.Combine("s.json"), NullLogger<JsonSettingsStore>.Instance);
+        var service = new SettingsService(store, NullLogger<SettingsService>.Instance);
+        (AppSettings Old, AppSettings New)? seen = null;
+        service.Changed += (_, e) => seen = e;
+
+        Assert.True(service.Update(s => s with { DebugLogging = true }));
+
+        Assert.True(service.Current.DebugLogging);
+        Assert.True(store.Load().DebugLogging);
+        Assert.False(seen!.Value.Old.DebugLogging);
+        Assert.True(seen.Value.New.DebugLogging);
+    }
+
+    [Fact]
+    public void Failed_save_keeps_change_in_memory_and_reports_false()
+    {
+        var service = new SettingsService(new FailingStore(), NullLogger<SettingsService>.Instance);
+        Assert.False(service.Update(s => s with { UseBigBox = true }));
+        Assert.True(service.Current.UseBigBox);
+    }
+}

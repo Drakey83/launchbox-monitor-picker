@@ -20,6 +20,9 @@ public sealed class AppPaths
     /// <summary>Records display-mode changes so they can be undone after a crash.</summary>
     public string ModeJournalFile => Path.Combine(Root, "pending-mode-restore.json");
 
+    /// <summary>Exists while the game monitor is temporarily the primary display.</summary>
+    public string PrimaryJournalFile => Path.Combine(Root, "pending-primary-restore.json");
+
     public static AppPaths ForCurrentUser() =>
         new(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), AppFolderName));
 }

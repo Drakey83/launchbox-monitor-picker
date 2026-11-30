@@ -112,3 +112,32 @@ public class MonitorAssemblerTests
         Assert.Equal([new DisplayMode(1024, 768, 85), new DisplayMode(800, 600, 75), new DisplayMode(640, 480, 60)], modes);
     }
 }
+
+
+public class TopologyMathTests
+{
+    [Fact]
+    public void Shifting_puts_the_chosen_display_at_origin_and_keeps_the_arrangement()
+    {
+        var modes = new[]
+        {
+            new Native.DISPLAYCONFIG_MODE_INFO { infoType = 1, sourcePositionX = 0, sourcePositionY = 0 },
+            new Native.DISPLAYCONFIG_MODE_INFO { infoType = 1, sourcePositionX = -1024, sourcePositionY = 617 },
+            new Native.DISPLAYCONFIG_MODE_INFO { infoType = 2 },
+        };
+
+        Assert.True(TopologyMath.ShiftSourcePositions(modes, -1024, 617));
+
+        Assert.Equal((1024, -617), (modes[0].sourcePositionX, modes[0].sourcePositionY));
+        Assert.Equal((0, 0), (modes[1].sourcePositionX, modes[1].sourcePositionY));
+        Assert.Equal((0, 0), (modes[2].sourcePositionX, modes[2].sourcePositionY));
+    }
+
+    [Fact]
+    public void No_source_modes_reports_false() =>
+        Assert.False(TopologyMath.ShiftSourcePositions([new Native.DISPLAYCONFIG_MODE_INFO { infoType = 2 }], 5, 5));
+
+    [Fact]
+    public void Mode_info_struct_has_the_documented_size() =>
+        Assert.Equal(64, System.Runtime.InteropServices.Marshal.SizeOf<Native.DISPLAYCONFIG_MODE_INFO>());
+}

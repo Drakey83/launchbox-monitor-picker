@@ -242,3 +242,23 @@ public sealed class RoutingEngineTests : IDisposable
         Assert.Equal(Crt.Bounds, _windows.Get(0x30).Bounds);
     }
 }
+
+public sealed class RoutingEngineEventTests
+{
+    [Fact]
+    public void Game_launching_is_raised_even_while_paused()
+    {
+        var monitors = new FakeMonitorService { Monitors = TestMonitors.FiveMonitorSetup() };
+        using var dir = new TempDir();
+        var switcher = new DisplayModeSwitcher(new FakeDisplayModeService(), monitors, dir.Combine("j.json"), NullLogger<DisplayModeSwitcher>.Instance);
+        using var engine = new RoutingEngine(() => new AppSettings(), monitors, new FakeWindowService(), new FakeProcessService(), switcher, new FakeNotifications(), TimeProvider.System, NullLoggerFactory.Instance);
+        var seen = new List<string>();
+        engine.GameLaunching += (_, m) => seen.Add(m.GameTitle);
+        engine.Pause();
+
+        engine.HandleMessage(new LaunchEventMessage { Kind = LaunchEventKind.BeforeLaunch, GameTitle = "Doom" });
+        engine.HandleMessage(new LaunchEventMessage { Kind = LaunchEventKind.Exited });
+
+        Assert.Equal(["Doom"], seen);
+    }
+}

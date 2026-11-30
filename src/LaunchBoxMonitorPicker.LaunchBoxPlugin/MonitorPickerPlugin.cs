@@ -58,6 +58,9 @@ internal sealed record LaunchBoxContext(int ProcessId, string Directory)
 internal interface IEventSender
 {
     void Send(string line);
+
+    /// <summary>Sends and waits for the helper's acknowledgement. Returns false on timeout or if the helper is not running.</summary>
+    bool SendAndWait(string line, TimeSpan timeout);
 }
 
 /// <summary>Builds messages and sends them, in order, on a background thread.</summary>
@@ -86,6 +89,12 @@ internal sealed class LaunchEventForwarder
         }
     }
 
+    /// <summary>
+    /// Longest time a launch can be held while the helper prepares the game monitor (making it the
+    /// primary display takes about a second). Only applies when the helper is running.
+    /// </summary>
+    internal static readonly TimeSpan BeforeLaunchWait = TimeSpan.FromSeconds(4);
+
     public void Forward(LaunchEventKind kind, IGame? game, IAdditionalApplication? app, IEmulator? emulator)
     {
         string line;
@@ -99,9 +108,28 @@ internal sealed class LaunchEventForwarder
             return;
         }
 
+        if (kind == LaunchEventKind.BeforeLaunch)
+        {
+            // Synchronous on purpose: the helper makes the game monitor the primary display (and
+            // switches its resolution if enabled) before the game starts, so the game opens there
+            // directly. Earlier events are flushed first so they cannot overtake this one.
+            // Bounded: if the helper is not running the connect fails within 250 ms.
+            try
+            {
+                Pending.Wait(TimeSpan.FromSeconds(1));
+                _sender.SendAndWait(line, BeforeLaunchWait);
+            }
+            catch (Exception)
+            {
+                // Never let LaunchBox see an exception.
+            }
+
+            return;
+        }
+
         lock (_gate)
         {
-            // Chained so BeforeLaunch always arrives before AfterLaunch and Exited.
+            // Chained so events keep their order.
             _queue = _queue.ContinueWith(
                 _ => SafeSend(line),
                 CancellationToken.None,

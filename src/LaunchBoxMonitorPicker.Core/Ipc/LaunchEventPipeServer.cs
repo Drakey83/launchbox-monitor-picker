@@ -49,7 +49,7 @@ public sealed class LaunchEventPipeServer : IAsyncDisposable
             {
                 var server = new NamedPipeServerStream(
                     _pipeName,
-                    PipeDirection.In,
+                    PipeDirection.InOut,
                     NamedPipeServerStream.MaxAllowedServerInstances,
                     PipeTransmissionMode.Byte,
                     PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
@@ -71,6 +71,23 @@ public sealed class LaunchEventPipeServer : IAsyncDisposable
         }
     }
 
+    /// <summary>Line the server writes back after handling a message.</summary>
+    public const string Acknowledgement = "ok";
+
+    private static async Task AcknowledgeAsync(NamedPipeServerStream server, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var bytes = Encoding.UTF8.GetBytes(Acknowledgement + "\n");
+            await server.WriteAsync(bytes, cancellationToken).ConfigureAwait(false);
+            await server.FlushAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (IOException)
+        {
+            // Client did not wait for the acknowledgement (only BeforeLaunch waits).
+        }
+    }
+
     private async Task HandleClientAsync(NamedPipeServerStream server, CancellationToken cancellationToken)
     {
         await using (server.ConfigureAwait(false))
@@ -88,7 +105,10 @@ public sealed class LaunchEventPipeServer : IAsyncDisposable
                     return;
                 }
 
+                // Handled synchronously, then acknowledged: for BeforeLaunch the plugin waits for this
+                // so display changes (primary monitor, resolution) are done before the game starts.
                 _onMessage(message);
+                await AcknowledgeAsync(server, timeout.Token).ConfigureAwait(false);
             }
             catch (OperationCanceledException)
             {

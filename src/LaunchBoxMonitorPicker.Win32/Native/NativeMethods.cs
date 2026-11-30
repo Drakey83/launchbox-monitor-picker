@@ -135,13 +135,36 @@ internal struct DISPLAYCONFIG_PATH_INFO
     public uint flags;
 }
 
-/// <summary>Only the size matters here; mode contents are not used.</summary>
-[StructLayout(LayoutKind.Sequential, Size = 64)]
+/// <summary>
+/// DISPLAYCONFIG_MODE_INFO (64 bytes). Only the source-mode view of the union is declared, because
+/// only the source position (desktop coordinates) is changed.
+/// </summary>
+[StructLayout(LayoutKind.Explicit, Size = 64)]
 internal struct DISPLAYCONFIG_MODE_INFO
 {
+    [FieldOffset(0)]
     public uint infoType;
+
+    [FieldOffset(4)]
     public uint id;
+
+    [FieldOffset(8)]
     public LUID adapterId;
+
+    [FieldOffset(16)]
+    public uint sourceWidth;
+
+    [FieldOffset(20)]
+    public uint sourceHeight;
+
+    [FieldOffset(24)]
+    public uint sourcePixelFormat;
+
+    [FieldOffset(28)]
+    public int sourcePositionX;
+
+    [FieldOffset(32)]
+    public int sourcePositionY;
 }
 
 [StructLayout(LayoutKind.Sequential)]
@@ -251,11 +274,17 @@ internal static class NativeMethods
     public const uint QDC_ONLY_ACTIVE_PATHS = 0x00000002;
     public const uint DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME = 1;
     public const uint DISPLAYCONFIG_DEVICE_INFO_GET_TARGET_NAME = 2;
+    public const uint DISPLAYCONFIG_MODE_INFO_TYPE_SOURCE = 1;
+    public const uint SDC_USE_DATABASE_CURRENT = 0x0000000F;
+    public const uint SDC_USE_SUPPLIED_DISPLAY_CONFIG = 0x00000020;
+    public const uint SDC_APPLY = 0x00000080;
+    public const uint SDC_ALLOW_CHANGES = 0x00000400;
     public const uint TH32CS_SNAPPROCESS = 0x00000002;
     public const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
     public const int SW_MAXIMIZE = 3;
     public const int SW_RESTORE = 9;
     public const uint SWP_NOSIZE = 0x0001;
+    public const uint SWP_NOMOVE = 0x0002;
     public const uint SWP_NOZORDER = 0x0004;
     public const uint SWP_NOACTIVATE = 0x0010;
     public const uint SWP_FRAMECHANGED = 0x0020;
@@ -381,6 +410,14 @@ internal static class NativeMethods
         ref uint numModeInfoArrayElements,
         [Out] DISPLAYCONFIG_MODE_INFO[] modeInfoArray,
         nint currentTopologyId);
+
+    [DllImport("user32.dll")]
+    public static extern int SetDisplayConfig(
+        uint numPathArrayElements,
+        [In] DISPLAYCONFIG_PATH_INFO[]? pathArray,
+        uint numModeInfoArrayElements,
+        [In] DISPLAYCONFIG_MODE_INFO[]? modeInfoArray,
+        uint flags);
 
     [DllImport("user32.dll")]
     public static extern int DisplayConfigGetDeviceInfo(ref DISPLAYCONFIG_SOURCE_DEVICE_NAME requestPacket);

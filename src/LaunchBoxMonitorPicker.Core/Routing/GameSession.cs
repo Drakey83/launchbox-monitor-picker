@@ -44,6 +44,9 @@ public sealed record GameSessionOptions
 
     public int MaxMoveAttempts { get; init; } = 3;
 
+    /// <summary>How long after a borderless move a window that reached the monitor but kept its size is treated as size-locked.</summary>
+    public TimeSpan SizeLockDetectDelay { get; init; } = TimeSpan.FromMilliseconds(900);
+
     public TimeSpan LeaveFullscreenTimeout { get; init; } = TimeSpan.FromSeconds(2);
 
     public TimeSpan NativeFullscreenTimeout { get; init; } = TimeSpan.FromSeconds(3);
@@ -89,6 +92,16 @@ public sealed class GameSession
     private DateTimeOffset _lastCorrectionAt;
     private DateTimeOffset? _processesGoneSince;
     private bool _endRequested;
+    private bool _sizeLocked;
+    private IDisposable? _backdrop;
+    private nint _topmostWindow;
+    private (int Width, int Height) _lastCorrectionSize;
+
+    /// <summary>
+    /// Shows a black backdrop behind games whose window size cannot be changed. Optional; without
+    /// one, such games are simply centred on the game monitor.
+    /// </summary>
+    public IBackdropService? Backdrop { get; init; }
 
     public GameSession(
         string title,
@@ -374,6 +387,20 @@ public sealed class GameSession
             return;
         }
 
+        // Borderless: the window reached the game monitor but kept its own size. SDL 1.2 emulators
+        // (DOSBox 0.74 and most forks) lock the window to their video mode and refuse resizing.
+        // Centre it and cover the rest of the monitor with a black backdrop instead.
+        if (_usingBorderless && target.Bounds.Contains(window.Bounds.Center.X, window.Bounds.Center.Y) &&
+            now - _stateEnteredAt >= _options.SizeLockDetectDelay)
+        {
+            _sizeLocked = true;
+            _expectedBounds = window.Bounds.CenteredIn(target.Bounds);
+            _windows.SetBounds(window.Handle, _expectedBounds);
+            ShowBackdrop(target, window.Handle);
+            Transition(GameSessionState.Placed, $"emulator keeps its window at {window.Bounds.Width}x{window.Bounds.Height}; centred on the game monitor with a backdrop");
+            return;
+        }
+
         if (now - _stateEnteredAt < _options.MoveVerifyTimeout)
         {
             return;
@@ -461,8 +488,14 @@ public sealed class GameSession
         }
 
         var wrongMonitor = !target.Bounds.Contains(window.Bounds.Center.X, window.Bounds.Center.Y);
-        var lostBorderlessSize = _usingBorderless && !window.Bounds.ApproximatelyEquals(target.Bounds);
-        if (!wrongMonitor && !lostBorderlessSize)
+        var lostBorderlessSize = _usingBorderless && !_sizeLocked && !window.Bounds.ApproximatelyEquals(target.Bounds);
+
+        // Size-locked windows change size with the game's video mode (640x400 -> 640x480); keep them centred.
+        var offCentre = _sizeLocked && !window.Bounds.ApproximatelyEquals(window.Bounds.CenteredIn(target.Bounds));
+
+        // SDL 1.2 re-applies its own window style whenever the game changes video mode.
+        var regainedFrame = _usingBorderless && window.HasFrame;
+        if (!wrongMonitor && !lostBorderlessSize && !offCentre && !regainedFrame)
         {
             return;
         }
@@ -474,11 +507,34 @@ public sealed class GameSession
         }
 
         _corrections++;
+
+        // A window that snaps back to its own size again after being sized to the monitor cannot be
+        // resized from outside (like SDL 1.2): stop fighting it, centre it and add the backdrop.
+        if (lostBorderlessSize && !wrongMonitor && _lastCorrectionSize == (window.Bounds.Width, window.Bounds.Height))
+        {
+            _sizeLocked = true;
+            _expectedBounds = window.Bounds.CenteredIn(target.Bounds);
+            _windows.SetBounds(window.Handle, _expectedBounds);
+            ShowBackdrop(target, window.Handle);
+            _logger.LogInformation("Emulator keeps resizing its window to {Width}x{Height}; centred with a backdrop", window.Bounds.Width, window.Bounds.Height);
+            return;
+        }
+
+        _lastCorrectionSize = lostBorderlessSize ? (window.Bounds.Width, window.Bounds.Height) : default;
         _logger.LogInformation(
             "Game window drifted ({Reason}); correcting ({Count}/{Max})",
             wrongMonitor ? "left the game monitor" : "was resized by the emulator", _corrections, _options.MaxCorrections);
 
-        if (_usingBorderless)
+        if (regainedFrame)
+        {
+            _windows.RemoveFrame(window.Handle);
+        }
+
+        if (_sizeLocked)
+        {
+            _expectedBounds = window.Bounds.CenteredIn(target.Bounds);
+        }
+        else if (_usingBorderless)
         {
             _windows.RemoveFrame(window.Handle);
             _expectedBounds = target.Bounds;
@@ -533,7 +589,61 @@ public sealed class GameSession
     private void Transition(GameSessionState next, string reason)
     {
         _logger.LogInformation("[{Game}] {From} -> {To}: {Reason}", Title, State, next, reason);
+        var previous = State;
         State = next;
         _stateEnteredAt = _time.GetUtcNow();
+
+        // Once placed, make sure the game is not hidden behind other windows on the game monitor
+        // (z-order only: focus is never taken, so alt-tab and focus changes are left to the user).
+        // A fullscreen game is made topmost so it also covers the taskbar; a windowed one is just raised.
+        if (next == GameSessionState.Placed && previous != GameSessionState.Placed && _game is not null)
+        {
+            if (_wantFullscreen)
+            {
+                _windows.SetTopmost(_game.Window.Handle, true);
+                _topmostWindow = _game.Window.Handle;
+            }
+            else
+            {
+                _windows.Raise(_game.Window.Handle);
+            }
+        }
+        else if (next != GameSessionState.Placed && _topmostWindow != 0)
+        {
+            _windows.SetTopmost(_topmostWindow, false);
+            _topmostWindow = 0;
+        }
+
+        if (next is GameSessionState.Ended or GameSessionState.GaveUp or GameSessionState.WaitingForWindow)
+        {
+            HideBackdrop();
+            if (next == GameSessionState.WaitingForWindow)
+            {
+                _sizeLocked = false;
+            }
+        }
+    }
+
+    private void ShowBackdrop(MonitorInfo target, nint gameWindow)
+    {
+        if (Backdrop is null || _backdrop is not null)
+        {
+            return;
+        }
+
+        try
+        {
+            _backdrop = Backdrop.Show(target.Bounds, gameWindow);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+            _logger.LogWarning(ex, "Could not show the backdrop; the game is centred without it");
+        }
+    }
+
+    private void HideBackdrop()
+    {
+        _backdrop?.Dispose();
+        _backdrop = null;
     }
 }

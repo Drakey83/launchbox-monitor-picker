@@ -101,6 +101,7 @@ public sealed class JsonSettingsStore : ISettingsStore
         MonitorModes = settings.MonitorModes ?? [],
         PlatformOverrides = settings.PlatformOverrides ?? [],
         GameOverrides = settings.GameOverrides ?? [],
+        RecentGames = settings.RecentGames ?? [],
         CustomEmulatorProfiles = settings.CustomEmulatorProfiles ?? [],
         LaunchBoxPath = settings.LaunchBoxPath ?? string.Empty,
     };

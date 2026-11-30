@@ -62,6 +62,16 @@ public sealed record GameOverride
     public RoutingOverride Override { get; init; } = new();
 }
 
+/// <summary>A game seen in a launch event.</summary>
+public sealed record RecentGame
+{
+    public string GameId { get; init; } = string.Empty;
+
+    public string Title { get; init; } = string.Empty;
+
+    public string Platform { get; init; } = string.Empty;
+}
+
 /// <summary>Optional display-mode switch for a monitor while a game runs (off by default).</summary>
 public sealed record MonitorModeSetting
 {
@@ -116,6 +126,14 @@ public sealed record AppSettings
     /// </summary>
     public int WindowSearchTimeoutSeconds { get; init; } = 180;
 
+    /// <summary>
+    /// Make the game monitor the Windows primary display while a game runs, so every emulator opens
+    /// directly on it (including fullscreen SDL 1.2 DOSBox, which always uses the primary display).
+    /// Temporary: the saved layout is restored when the game exits, after a crash on the next start,
+    /// and by Windows on reboot.
+    /// </summary>
+    public bool MakeGameMonitorPrimary { get; init; } = true;
+
     /// <summary>Re-apply placement if the emulator moves its own window off the game monitor.</summary>
     public bool KeepWindowOnGameMonitor { get; init; } = true;
 
@@ -124,6 +142,26 @@ public sealed record AppSettings
     public List<PlatformOverride> PlatformOverrides { get; init; } = [];
 
     public List<GameOverride> GameOverrides { get; init; } = [];
+
+    /// <summary>Games launched recently (newest first), so per-game overrides can be picked from a list.</summary>
+    public List<RecentGame> RecentGames { get; init; } = [];
+
+    /// <summary>Maximum number of <see cref="RecentGames"/> kept.</summary>
+    public const int MaxRecentGames = 30;
+
+    /// <summary>Returns settings with <paramref name="game"/> moved to the front of the recent list.</summary>
+    public AppSettings WithRecentGame(RecentGame game)
+    {
+        ArgumentNullException.ThrowIfNull(game);
+        if (string.IsNullOrWhiteSpace(game.GameId))
+        {
+            return this;
+        }
+
+        var list = new List<RecentGame> { game };
+        list.AddRange(RecentGames.Where(g => !string.Equals(g.GameId, game.GameId, StringComparison.OrdinalIgnoreCase)));
+        return this with { RecentGames = list.Take(MaxRecentGames).ToList() };
+    }
 
     /// <summary>
     /// User-defined emulator rules. They are checked before the built-in rules, so a user rule

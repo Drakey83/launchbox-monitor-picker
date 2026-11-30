@@ -65,6 +65,15 @@ public interface IWindowService
     /// <summary>Removes the caption and borders so the window can fill a monitor edge to edge.</summary>
     bool RemoveFrame(nint handle);
 
+    /// <summary>Raises the window to the top of the z-order without activating it or taking focus.</summary>
+    bool Raise(nint handle);
+
+    /// <summary>
+    /// Puts the window in (or takes it out of) the always-on-top band without activating it. A
+    /// fullscreen game is made topmost so it also covers the taskbar on the game monitor.
+    /// </summary>
+    bool SetTopmost(nint handle, bool topmost);
+
     /// <summary>
     /// Delivers the emulator's fullscreen hotkey to the window. Brings it to the foreground first;
     /// returns false if it could not be made the foreground window (keys would go elsewhere).
@@ -105,10 +114,34 @@ public enum NotificationLevel
     Error,
 }
 
+/// <summary>
+/// Changes which monitor is the Windows primary display. Changes are temporary (not saved to the
+/// display database), so a reboot always returns to the user's own layout.
+/// </summary>
+public interface IDisplayTopologyService
+{
+    /// <summary>Makes the monitor with this GDI device name the primary display, keeping the arrangement. Returns false on failure.</summary>
+    bool TryMakePrimary(string gdiDeviceName);
+
+    /// <summary>Re-applies the user's saved display layout (undoing <see cref="TryMakePrimary"/>).</summary>
+    bool RestoreSavedLayout();
+}
+
 /// <summary>Shows a short tray notification.</summary>
 public interface INotificationService
 {
     void Notify(string title, string message, NotificationLevel level = NotificationLevel.Info);
+}
+
+/// <summary>
+/// A black, click-through, never-activated window that covers a monitor behind a game whose window
+/// cannot be resized (SDL 1.2 emulators lock their window to the video mode). It makes the game
+/// look fullscreen, letterboxed, instead of showing the desktop around it.
+/// </summary>
+public interface IBackdropService
+{
+    /// <summary>Shows a backdrop over <paramref name="bounds"/>, placed just below <paramref name="gameWindow"/>. Dispose to remove it.</summary>
+    IDisposable Show(PixelRect bounds, nint gameWindow);
 }
 
 /// <summary>Registers the app to start when the user signs in to Windows.</summary>

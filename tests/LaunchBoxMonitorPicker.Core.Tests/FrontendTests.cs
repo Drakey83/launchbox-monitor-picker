@@ -344,3 +344,51 @@ public sealed class FrontendTests : IDisposable
         Assert.Empty(launcher.Started);
     }
 }
+
+public sealed class LaunchBoxPlatformsTests : IDisposable
+{
+    private readonly TempDir _dir = new();
+
+    public void Dispose() => _dir.Dispose();
+
+    [Fact]
+    public void Reads_names_from_platforms_xml_and_platform_files()
+    {
+        _dir.CreateFile(@"LB\LaunchBox.exe");
+        _dir.CreateFile(@"LB\Data\Platforms.xml", "<LaunchBox><Platform><Name>MS-DOS</Name></Platform><Platform><Name>Windows 3x</Name></Platform></LaunchBox>");
+        _dir.CreateFile(@"LB\Data\Platforms\ScummVM.xml", "<LaunchBox />");
+        _dir.CreateFile(@"LB\Data\Platforms\MS-DOS.xml", "<LaunchBox />");
+
+        var names = LaunchBoxPlatforms.Read(new LaunchBoxInstall(_dir.Combine("LB")));
+
+        Assert.Equal(["MS-DOS", "ScummVM", "Windows 3x"], names);
+    }
+
+    [Fact]
+    public void Corrupt_or_missing_data_yields_what_can_be_read()
+    {
+        _dir.CreateFile(@"LB\Data\Platforms.xml", "<not xml");
+        Assert.Empty(LaunchBoxPlatforms.Read(new LaunchBoxInstall(_dir.Combine("LB"))));
+        Assert.Empty(LaunchBoxPlatforms.Read(new LaunchBoxInstall(_dir.Combine("missing"))));
+    }
+}
+
+public class RecentGamesTests
+{
+    [Fact]
+    public void Recent_games_are_deduplicated_newest_first_and_capped()
+    {
+        var settings = new AppSettings();
+        for (var i = 0; i < 40; i++)
+        {
+            settings = settings.WithRecentGame(new RecentGame { GameId = $"g{i}", Title = $"Game {i}" });
+        }
+
+        settings = settings.WithRecentGame(new RecentGame { GameId = "G5", Title = "Again" });
+
+        Assert.Equal(AppSettings.MaxRecentGames, settings.RecentGames.Count);
+        Assert.Equal("Again", settings.RecentGames[0].Title);
+        Assert.Single(settings.RecentGames, g => g.GameId.Equals("g5", StringComparison.OrdinalIgnoreCase));
+        Assert.Same(settings, settings.WithRecentGame(new RecentGame()));
+    }
+}
