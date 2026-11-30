@@ -1,0 +1,200 @@
+using System.Reflection;
+using System.Runtime.InteropServices;
+using LaunchBoxMonitorPicker.Core.Ipc;
+using Unbroken.LaunchBox.Plugins.Data;
+using Xunit.Abstractions;
+
+namespace LaunchBoxMonitorPicker.LaunchBoxPlugin.Tests;
+
+public class PluginTests
+{
+    private sealed class FakeGame : IGame
+    {
+        public string Id { get; init; } = "1b2c";
+
+        public string Title { get; set; } = "Cadillacs and Dinosaurs";
+
+        public string Platform { get; set; } = "MS-DOS";
+
+        public string ApplicationPath { get; set; } = @"eXo\eXoDOS\!dos\Cadillac\Cadillacs.bat";
+    }
+
+    private sealed class FakeEmulator : IEmulator
+    {
+        public string Title { get; set; } = "RetroArch";
+
+        public string ApplicationPath { get; set; } = @"C:\RetroArch\retroarch.exe";
+    }
+
+    private sealed class RecordingSender : IEventSender
+    {
+        public List<string> Lines { get; } = [];
+
+        public Func<string, bool>? Throw { get; set; }
+
+        public void Send(string line)
+        {
+            if (Throw?.Invoke(line) == true)
+            {
+                throw new InvalidOperationException("boom");
+            }
+
+            Thread.Sleep(5); // make reordering likely if the queue were not ordered
+            lock (Lines)
+            {
+                Lines.Add(line);
+            }
+        }
+    }
+
+    private static readonly LaunchBoxContext Context = new(4321, @"E:\eXoDOS\eXoDOS");
+
+    [Fact]
+    public void Builds_message_from_game_and_emulator()
+    {
+        var forwarder = new LaunchEventForwarder(new RecordingSender(), Context);
+        var message = forwarder.BuildMessage(LaunchEventKind.BeforeLaunch, new FakeGame(), null, new FakeEmulator());
+
+        Assert.Equal(LaunchEventKind.BeforeLaunch, message.Kind);
+        Assert.Equal(4321, message.LaunchBoxProcessId);
+        Assert.Equal(@"E:\eXoDOS\eXoDOS", message.LaunchBoxDirectory);
+        Assert.Equal("1b2c", message.GameId);
+        Assert.Equal("MS-DOS", message.Platform);
+        Assert.Equal(@"eXo\eXoDOS\!dos\Cadillac\Cadillacs.bat", message.ApplicationPath);
+        Assert.Equal("RetroArch", message.EmulatorTitle);
+    }
+
+    [Fact]
+    public void Exit_message_has_no_game_but_identifies_launchbox()
+    {
+        var forwarder = new LaunchEventForwarder(new RecordingSender(), Context);
+        var message = forwarder.BuildMessage(LaunchEventKind.Exited, null, null, null);
+        Assert.Equal(string.Empty, message.GameId);
+        Assert.Equal(4321, message.LaunchBoxProcessId);
+    }
+
+    [Fact]
+    public async Task Events_are_sent_in_order_without_blocking_the_caller()
+    {
+        var sender = new RecordingSender();
+        var plugin = new MonitorPickerPlugin(new LaunchEventForwarder(sender, Context));
+        var forwarder = (LaunchEventForwarder)typeof(MonitorPickerPlugin)
+            .GetField("_forwarder", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(plugin)!;
+
+        plugin.OnBeforeGameLaunching(new FakeGame(), null!, null!);
+        plugin.OnAfterGameLaunched(new FakeGame(), null!, null!);
+        plugin.OnGameExited();
+        await forwarder.Pending.WaitAsync(TimeSpan.FromSeconds(5));
+
+        var kinds = sender.Lines.Select(l => LaunchEventMessage.TryDeserialize(l)!.Kind).ToList();
+        Assert.Equal([LaunchEventKind.BeforeLaunch, LaunchEventKind.AfterLaunch, LaunchEventKind.Exited], kinds);
+    }
+
+    [Fact]
+    public async Task A_failing_send_does_not_stop_later_events_or_throw()
+    {
+        var sender = new RecordingSender { Throw = l => l.Contains("BeforeLaunch", StringComparison.Ordinal) };
+        var forwarder = new LaunchEventForwarder(sender, Context);
+        forwarder.Forward(LaunchEventKind.BeforeLaunch, new FakeGame(), null, null);
+        forwarder.Forward(LaunchEventKind.Exited, null, null, null);
+        await forwarder.Pending.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Single(sender.Lines);
+    }
+
+    [Fact]
+    public void Pipe_sender_returns_quickly_when_helper_is_not_running()
+    {
+        var sender = new PipeEventSender("lbmp-nobody-listens-" + Guid.NewGuid().ToString("N"));
+        var started = DateTime.UtcNow;
+        sender.Send("{}");
+        Assert.True(DateTime.UtcNow - started < TimeSpan.FromSeconds(3));
+    }
+
+    [Fact]
+    public void Context_for_current_process_has_pid()
+    {
+        Assert.Equal(Environment.ProcessId, LaunchBoxContext.Current().ProcessId);
+    }
+
+    [Fact]
+    public void Plugin_has_public_parameterless_constructor_for_launchbox()
+    {
+        var ctor = typeof(MonitorPickerPlugin).GetConstructor(Type.EmptyTypes);
+        Assert.NotNull(ctor);
+        Assert.True(typeof(MonitorPickerPlugin).IsPublic);
+    }
+
+    [Fact]
+    public void Plugin_assembly_references_nothing_but_the_framework_and_launchbox()
+    {
+        var references = typeof(MonitorPickerPlugin).Assembly.GetReferencedAssemblies().Select(a => a.Name!).ToList();
+        Assert.All(references, name => Assert.True(
+            name.StartsWith("System", StringComparison.Ordinal) || name == "Unbroken.LaunchBox.Plugins" || name == "netstandard",
+            $"Unexpected dependency loaded into LaunchBox: {name}"));
+    }
+}
+
+/// <summary>
+/// Checks the compile-time stub against the real LaunchBox plugin API when a LaunchBox install is
+/// available (set LAUNCHBOX_CORE_DIR, or it looks in E:\eXoDOS\eXoDOS\Core). Passes trivially in CI,
+/// where LaunchBox is not installed; the output says so.
+/// </summary>
+public class StubCompatibilityTests
+{
+    private readonly ITestOutputHelper _output;
+
+    public StubCompatibilityTests(ITestOutputHelper output) => _output = output;
+
+    [Fact]
+    public void Stub_members_exist_with_identical_signatures_in_real_launchbox_assembly()
+    {
+        var coreDir = Environment.GetEnvironmentVariable("LAUNCHBOX_CORE_DIR") ?? @"E:\eXoDOS\eXoDOS\Core";
+        var realPath = Path.Combine(coreDir, "Unbroken.LaunchBox.Plugins.dll");
+        if (!File.Exists(realPath))
+        {
+            _output.WriteLine($"LaunchBox not found at {realPath}; compatibility check not run.");
+            return;
+        }
+
+        // LaunchBox ships self-contained (its own runtime in Core). Prefer its copies; fill gaps from ours.
+        var byName = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var file in Directory.GetFiles(coreDir, "*.dll").Concat(Directory.GetFiles(RuntimeEnvironment.GetRuntimeDirectory(), "*.dll")))
+        {
+            byName.TryAdd(Path.GetFileName(file), file);
+        }
+
+        var resolver = new PathAssemblyResolver(byName.Values);
+        using var context = new MetadataLoadContext(resolver);
+        var real = context.LoadFromAssemblyPath(realPath);
+        var stub = typeof(Unbroken.LaunchBox.Plugins.IGameLaunchingPlugin).Assembly;
+
+        foreach (var stubType in stub.GetExportedTypes())
+        {
+            var realType = real.GetType(stubType.FullName!);
+            Assert.True(realType is not null, $"{stubType.FullName} is missing from LaunchBox");
+            Assert.True(realType!.IsInterface == stubType.IsInterface, $"{stubType.FullName} kind differs");
+
+            foreach (var method in stubType.GetMethods())
+            {
+                var parameterTypes = method.GetParameters().Select(p => p.ParameterType.FullName).ToArray();
+                var match = AllMethods(realType).FirstOrDefault(m =>
+                    m.Name == method.Name &&
+                    m.ReturnType.FullName == method.ReturnType.FullName &&
+                    m.GetParameters().Select(p => p.ParameterType.FullName).SequenceEqual(parameterTypes));
+                Assert.True(match is not null, $"{stubType.FullName}.{method.Name}({string.Join(", ", parameterTypes)}) not found in LaunchBox");
+            }
+        }
+
+        // The interface the plugin implements must have exactly the members the stub declares,
+        // otherwise LaunchBox could not load the plugin (unimplemented interface member).
+        var realLaunching = real.GetType("Unbroken.LaunchBox.Plugins.IGameLaunchingPlugin")!;
+        Assert.Equal(
+            typeof(Unbroken.LaunchBox.Plugins.IGameLaunchingPlugin).GetMethods().Select(m => m.Name).Order(),
+            realLaunching.GetMethods().Select(m => m.Name).Order());
+
+        _output.WriteLine($"Stub verified against {realPath} ({real.GetName().Version}).");
+    }
+
+    private static IEnumerable<MethodInfo> AllMethods(Type type) =>
+        type.GetMethods().Concat(type.GetInterfaces().SelectMany(i => i.GetMethods()));
+}

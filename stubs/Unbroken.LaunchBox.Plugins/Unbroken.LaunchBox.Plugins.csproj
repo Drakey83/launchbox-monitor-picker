@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Compile-time reference stub for LaunchBox's plugin API (Unbroken.LaunchBox.Plugins.dll).
+    It declares only the members the plugin uses. It is never shipped: at runtime LaunchBox
+    supplies the real assembly (which is not strong-named, so the reference binds to it).
+    See docs/decision-launch-detection.md.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <AssemblyName>Unbroken.LaunchBox.Plugins</AssemblyName>
+    <RootNamespace>Unbroken.LaunchBox.Plugins</RootNamespace>
+    <AssemblyVersion>1.0.0.0</AssemblyVersion>
+    <FileVersion>1.0.0.0</FileVersion>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+</Project>
