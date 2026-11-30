@@ -456,7 +456,7 @@ static void TurnVsyncOff(void)
 static void AppendTimingLog(const WCHAR *line)
 {
     WCHAR path[MAX_PATH];
-    char utf8[1200];
+    char utf8[3300];
     HANDLE file;
     DWORD length, written;
     if (!GetEnvironmentVariableW(L"APPDATA", path, MAX_PATH - 80)) return;
@@ -520,6 +520,117 @@ static void __cdecl HookSdlGlSwapBuffers(void)
     }
 }
 
+/* ---------------------------------------------------------------- window message timing (diagnostics) */
+
+/* SDL 1.2 pumps window messages with PeekMessage/GetMessage + DispatchMessage. Messages sent by other
+   threads are handled inside Peek/GetMessage; posted ones inside DispatchMessage. Any call over 5 ms
+   is recorded with the message it returned or handled, so the slow message can be identified. */
+typedef BOOL (WINAPI *PeekMessage_t)(LPMSG, HWND, UINT, UINT, UINT);
+typedef BOOL (WINAPI *GetMessage_t)(LPMSG, HWND, UINT, UINT);
+typedef LRESULT (WINAPI *DispatchMessage_t)(const MSG *);
+static PeekMessage_t RealPeekMessageA, RealPeekMessageW;
+static GetMessage_t RealGetMessageA, RealGetMessageW;
+static DispatchMessage_t RealDispatchMessageA, RealDispatchMessageW;
+
+#define SLOW_SLOTS 12
+/* kind: 'P' = inside PeekMessage, 'G' = inside GetMessage, 'D' = DispatchMessage */
+static char g_slowKind[SLOW_SLOTS];
+static UINT g_slowMessage[SLOW_SLOTS];
+static LONG g_slowCount[SLOW_SLOTS], g_slowWorstMs[SLOW_SLOTS];
+
+static void RecordSlow(char kind, UINT message, LONG ms)
+{
+    int i;
+    for (i = 0; i < SLOW_SLOTS; i++)
+    {
+        if (g_slowCount[i] == 0) { g_slowKind[i] = kind; g_slowMessage[i] = message; }
+        if (g_slowKind[i] == kind && g_slowMessage[i] == message)
+        {
+            g_slowCount[i]++;
+            if (ms > g_slowWorstMs[i]) g_slowWorstMs[i] = ms;
+            return;
+        }
+    }
+}
+
+static LONG TimedMs(LARGE_INTEGER before)
+{
+    LARGE_INTEGER after, freq;
+    QueryPerformanceCounter(&after);
+    QueryPerformanceFrequency(&freq);
+    return (LONG)((after.QuadPart - before.QuadPart) * 1000 / freq.QuadPart);
+}
+
+static BOOL WINAPI HookPeekMessageA(LPMSG m, HWND h, UINT a, UINT b, UINT r)
+{
+    LARGE_INTEGER t; BOOL got; LONG ms;
+    QueryPerformanceCounter(&t);
+    got = RealPeekMessageA(m, h, a, b, r);
+    if ((ms = TimedMs(t)) > 5) RecordSlow('P', got ? m->message : 0xFFFF, ms);
+    return got;
+}
+
+static BOOL WINAPI HookPeekMessageW(LPMSG m, HWND h, UINT a, UINT b, UINT r)
+{
+    LARGE_INTEGER t; BOOL got; LONG ms;
+    QueryPerformanceCounter(&t);
+    got = RealPeekMessageW(m, h, a, b, r);
+    if ((ms = TimedMs(t)) > 5) RecordSlow('P', got ? m->message : 0xFFFF, ms);
+    return got;
+}
+
+static BOOL WINAPI HookGetMessageA(LPMSG m, HWND h, UINT a, UINT b)
+{
+    LARGE_INTEGER t; BOOL got; LONG ms;
+    QueryPerformanceCounter(&t);
+    got = RealGetMessageA(m, h, a, b);
+    if ((ms = TimedMs(t)) > 5) RecordSlow('G', got > 0 ? m->message : 0xFFFF, ms);
+    return got;
+}
+
+static BOOL WINAPI HookGetMessageW(LPMSG m, HWND h, UINT a, UINT b)
+{
+    LARGE_INTEGER t; BOOL got; LONG ms;
+    QueryPerformanceCounter(&t);
+    got = RealGetMessageW(m, h, a, b);
+    if ((ms = TimedMs(t)) > 5) RecordSlow('G', got > 0 ? m->message : 0xFFFF, ms);
+    return got;
+}
+
+static LRESULT WINAPI HookDispatchMessageA(const MSG *m)
+{
+    LARGE_INTEGER t; LRESULT r; LONG ms;
+    QueryPerformanceCounter(&t);
+    r = RealDispatchMessageA(m);
+    if ((ms = TimedMs(t)) > 5) RecordSlow('D', m->message, ms);
+    return r;
+}
+
+static LRESULT WINAPI HookDispatchMessageW(const MSG *m)
+{
+    LARGE_INTEGER t; LRESULT r; LONG ms;
+    QueryPerformanceCounter(&t);
+    r = RealDispatchMessageW(m);
+    if ((ms = TimedMs(t)) > 5) RecordSlow('D', m->message, ms);
+    return r;
+}
+
+/* Appends "slow messages: P:0x0200 x12 (worst 50 ms), ..." and clears the table. */
+static void AppendSlowMessages(WCHAR *line, int capacity)
+{
+    int i, used;
+    lstrcatW(line, L" | slow messages (P=while fetching, G=waiting, D=handling):");
+    for (i = 0; i < SLOW_SLOTS && g_slowCount[i] > 0; i++)
+    {
+        WCHAR item[64];
+        wsprintfW(item, L" %c:0x%04X x%ld (worst %ld ms)", (WCHAR)g_slowKind[i], g_slowMessage[i], g_slowCount[i], g_slowWorstMs[i]);
+        used = lstrlenW(line);
+        if (used + lstrlenW(item) + 3 < capacity) lstrcatW(line, item);
+        g_slowCount[i] = 0; g_slowWorstMs[i] = 0;
+    }
+    if (i == 0) lstrcatW(line, L" none");
+}
+
 /* ---------------------------------------------------------------- DOSBox emulation timing (diagnostics) */
 
 /* Where does DOSBox lose time? Its emulation thread checks for input (SDL_PollEvent) about once per
@@ -564,15 +675,17 @@ static double ElapsedMs(LONGLONG ticks) { return ticks * 1000.0 / g_freq.QuadPar
 
 static void WriteEmulationLine(double seconds)
 {
-    WCHAR line[900];
+    WCHAR line[1600];
     SYSTEMTIME now;
     GetLocalTime(&now);
-    wsprintfW(line, L"%04d-%02d-%02d %02d:%02d:%02d pid %lu: emulation: input checks %d/s, stalls over 20 ms: %ld (worst %d ms), window messages over 5 ms: %ld (worst %d ms), sleeps late by over 5 ms: %ld (worst %d ms), sound-lock waits over 2 ms: %ld (worst %d ms) | sound: %ld buffers (%d samples @ %d Hz), dropouts: %ld, late buffers: %ld, worst gap %ld ms, worst fill %ld ms | screen-size asks: %ld (driver lookups %ld, slow %ld, worst %ld us), mode lookups by the game: %ld\r\n",
+    wsprintfW(line, L"%04d-%02d-%02d %02d:%02d:%02d pid %lu: emulation: input checks %d/s, stalls over 20 ms: %ld (worst %d ms), window messages over 5 ms: %ld (worst %d ms), sleeps late by over 5 ms: %ld (worst %d ms), sound-lock waits over 2 ms: %ld (worst %d ms) | sound: %ld buffers (%d samples @ %d Hz), dropouts: %ld, late buffers: %ld, worst gap %ld ms, worst fill %ld ms | screen-size asks: %ld (driver lookups %ld, slow %ld, worst %ld us), mode lookups by the game: %ld",
         now.wYear, now.wMonth, now.wDay, now.wHour, now.wMinute, now.wSecond, GetCurrentProcessId(),
         (int)(g_polls / seconds + 0.5), g_stalls, (int)(g_worstStallMs + 0.5), g_slowPolls, (int)(g_worstPollMs + 0.5), g_lateSleeps, (int)(g_worstSleepOverMs + 0.5),
         g_lockWaits, (int)(g_worstLockMs + 0.5),
         g_callbacks, g_audioSamples, g_audioFreq, g_dropouts, g_lateCallbacks, g_worstCallbackGapMs, g_worstCallbackMs,
         g_screenQueries, g_driverLookups, g_slowLookups, g_worstLookupUs, g_modeLookups);
+    AppendSlowMessages(line, (int)(sizeof(line) / sizeof(line[0])) - 4);
+    lstrcatW(line, L"\r\n");
     AppendTimingLog(line);
     g_polls = 0; g_stalls = 0; g_lateSleeps = 0; g_lockWaits = 0; g_slowPolls = 0;
     g_worstStallMs = 0; g_worstSleepOverMs = 0; g_worstLockMs = 0; g_worstPollMs = 0;
@@ -818,6 +931,12 @@ static void RedirectDisplayModes(void)
         { "MoveWindow", (void *)HookMoveWindow },
         { "CreateWindowExA", (void *)HookCreateWindowExA },
         { "CreateWindowExW", (void *)HookCreateWindowExW },
+        { "PeekMessageA", (void *)HookPeekMessageA },
+        { "PeekMessageW", (void *)HookPeekMessageW },
+        { "GetMessageA", (void *)HookGetMessageA },
+        { "GetMessageW", (void *)HookGetMessageW },
+        { "DispatchMessageA", (void *)HookDispatchMessageA },
+        { "DispatchMessageW", (void *)HookDispatchMessageW },
     };
     HMODULE user32 = GetModuleHandleW(L"user32.dll");
     HMODULE self = NULL;
@@ -848,8 +967,15 @@ static void RedirectDisplayModes(void)
     RealMoveWindow = (MoveWindow_t)GetProcAddress(user32, "MoveWindow");
     RealCreateWindowExA = (CreateWindowExA_t)GetProcAddress(user32, "CreateWindowExA");
     RealCreateWindowExW = (CreateWindowExW_t)GetProcAddress(user32, "CreateWindowExW");
+    RealPeekMessageA = (PeekMessage_t)GetProcAddress(user32, "PeekMessageA");
+    RealPeekMessageW = (PeekMessage_t)GetProcAddress(user32, "PeekMessageW");
+    RealGetMessageA = (GetMessage_t)GetProcAddress(user32, "GetMessageA");
+    RealGetMessageW = (GetMessage_t)GetProcAddress(user32, "GetMessageW");
+    RealDispatchMessageA = (DispatchMessage_t)GetProcAddress(user32, "DispatchMessageA");
+    RealDispatchMessageW = (DispatchMessage_t)GetProcAddress(user32, "DispatchMessageW");
     if (!RealChangeExA || !RealChangeExW || !RealEnumA || !RealEnumW || !RealSetWindowPos || !RealMoveWindow
-        || !RealCreateWindowExA || !RealCreateWindowExW) return;
+        || !RealCreateWindowExA || !RealCreateWindowExW || !RealPeekMessageA || !RealPeekMessageW
+        || !RealGetMessageA || !RealGetMessageW || !RealDispatchMessageA || !RealDispatchMessageW) return;
 
     enumModules = (EnumModules_t)GetProcAddress(kernel, "K32EnumProcessModules");
     if (enumModules == NULL || !enumModules(GetCurrentProcess(), modules, sizeof(modules), &needed)) return;

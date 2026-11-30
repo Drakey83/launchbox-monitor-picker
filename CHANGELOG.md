@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.4.9] - 2026-11-30
+
+### Added
+
+- `game-timing.log` names the window messages that hold DOSBox up (over 5 ms), split into time spent
+  fetching, waiting for and handling them. 0.4.8's log showed DOSBox freezing for up to 170 ms while
+  handling window messages when it runs as a window on the game monitor.
+
 ## [0.4.8] - 2026-11-30
 
 ### Changed
@@ -229,7 +237,8 @@ All notable changes to this project are documented here. The format follows
 - Rolling log files in `%APPDATA%\LaunchBoxMonitorPicker\logs`.
 - CI on Windows; an Inno Setup installer and a portable zip on tagged releases.
 
-[Unreleased]: https://github.com/Drakey83/launchbox-monitor-picker/compare/v0.4.8...HEAD
+[Unreleased]: https://github.com/Drakey83/launchbox-monitor-picker/compare/v0.4.9...HEAD
+[0.4.9]: https://github.com/Drakey83/launchbox-monitor-picker/releases/tag/v0.4.9
 [0.4.8]: https://github.com/Drakey83/launchbox-monitor-picker/releases/tag/v0.4.8
 [0.4.7]: https://github.com/Drakey83/launchbox-monitor-picker/releases/tag/v0.4.7
 [0.4.6]: https://github.com/Drakey83/launchbox-monitor-picker/releases/tag/v0.4.6
