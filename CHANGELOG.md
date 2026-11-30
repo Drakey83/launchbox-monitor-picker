@@ -6,6 +6,21 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-11-29
+
+### Fixed
+
+- **eXo games in DOSBox fullscreen showed a black screen on the game monitor,** or flashed parts of
+  the game. SDL 1.2's fullscreen (DOSBox 0.74, ECE and other forks) only works on the primary display.
+  The hook now turns a fullscreen request into a borderless window covering the game monitor at the
+  resolution the game asked for. DOSBox still runs "fullscreen" and fills the CRT, through the drawing
+  path that works on any monitor.
+- OpenGL output (eXo's default) stayed black when its window covered the monitor exactly: Windows
+  switches such windows to a direct presentation path, which SDL 1.2 OpenGL does not survive on a
+  secondary monitor. The window is one pixel shorter, so it is composed normally. Verified by
+  capturing the CRT through Desktop Duplication: surface, overlay, OpenGL, OpenGL-nb and DirectDraw
+  output all show the game full-screen on the CRT.
+
 ## [0.3.0] - 2026-11-29
 
 ### Added
@@ -111,7 +126,8 @@ All notable changes to this project are documented here. The format follows
 - Rolling log files in `%APPDATA%\LaunchBoxMonitorPicker\logs`.
 - CI on Windows; an Inno Setup installer and a portable zip on tagged releases.
 
-[Unreleased]: https://github.com/Drakey83/launchbox-monitor-picker/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/Drakey83/launchbox-monitor-picker/compare/v0.3.1...HEAD
+[0.3.1]: https://github.com/Drakey83/launchbox-monitor-picker/releases/tag/v0.3.1
 [0.3.0]: https://github.com/Drakey83/launchbox-monitor-picker/releases/tag/v0.3.0
 [0.2.2]: https://github.com/Drakey83/launchbox-monitor-picker/releases/tag/v0.2.2
 [0.2.1]: https://github.com/Drakey83/launchbox-monitor-picker/releases/tag/v0.2.1

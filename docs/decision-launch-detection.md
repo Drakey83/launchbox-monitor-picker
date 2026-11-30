@@ -265,3 +265,21 @@ cloaking and layered alpha, to count only windows actually drawn).
   11 drawn events, all on the CRT. The main display mode was unchanged and nothing crashed.
 - **Other emulators:** DOSBox Staging, DOSBox-X, DOSBox ECE, ScummVM, DREAMM and 86Box each gave zero
   events off the CRT.
+
+### Fullscreen rendering (0.3.1)
+
+Window positions alone were not enough. Capturing what the CRT actually received (Desktop Duplication
+of the CRT's output) showed DOSBox's fullscreen black on the game monitor. SDL 1.2's fullscreen path
+assumes the primary display:
+
+- OpenGL output stays black;
+- surface and overlay output fail with "could not set fullscreen video mode".
+
+The hook therefore redirects `SDL_SetVideoMode` imported from SDL.dll. A fullscreen request becomes a
+borderless window (`SDL_NOFRAME`) of the requested size, placed on the game monitor. OpenGL windows are
+made one pixel shorter than the monitor so Windows does not switch them to direct ("independent
+flip") presentation, where SDL 1.2 OpenGL rendered nothing.
+
+Verified for the surface, overlay, OpenGL, OpenGL-nb and DirectDraw outputs, and end to end through
+the app with the real eXo launcher: the game fills the CRT over its taskbar, there are zero window
+events off the CRT, and the main display mode is unchanged.

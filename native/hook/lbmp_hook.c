@@ -335,9 +335,45 @@ static BOOL WINAPI HookMoveWindow(HWND hwnd, int x, int y, int cx, int cy, BOOL 
     return RealMoveWindow(hwnd, x, y, cx, cy, repaint);
 }
 
+/* ---------------------------------------------------------------- SDL 1.2 fullscreen -> borderless window */
+
+/* SDL 1.2's fullscreen is built for the primary display only: redirected to another monitor, OpenGL
+   output stays black and other outputs fail ("could not set fullscreen video mode"). Windowed output
+   works everywhere, so a fullscreen request becomes a borderless window covering the game monitor at
+   the size the program asked for (DOSBox asks for the desktop size, which reads as the game monitor's).
+   The program still believes it is fullscreen. SDL calls are __cdecl. */
+#define SDL_FULLSCREEN_FLAG 0x80000000u
+#define SDL_NOFRAME_FLAG 0x00000020u
+#define SDL_OPENGL_FLAG 0x00000002u
+typedef void *(__cdecl *SDL_SetVideoMode_t)(int, int, int, unsigned int);
+static SDL_SetVideoMode_t RealSdlSetVideoMode;
+
+static void *__cdecl HookSdlSetVideoMode(int width, int height, int bpp, unsigned int flags)
+{
+    if (flags & SDL_FULLSCREEN_FLAG)
+    {
+        WCHAR position[32];
+        int x, y;
+        flags = (flags & ~SDL_FULLSCREEN_FLAG) | SDL_NOFRAME_FLAG;
+
+        /* An OpenGL window that covers a monitor exactly is switched by Windows/the driver to a direct
+           fullscreen presentation path, where SDL 1.2's OpenGL output stays black on a non-primary
+           monitor (verified on the development machine). One pixel less keeps it composed normally. */
+        if ((flags & SDL_OPENGL_FLAG) && width >= TargetWidth() && height >= TargetHeight())
+            height = TargetHeight() - 1;
+
+        PlaceOnTarget(width, height, &x, &y);
+        wsprintfW(position, L"%d,%d", x, y);
+        SetEnvironmentVariableW(L"SDL_VIDEO_CENTERED", NULL);
+        SetEnvironmentVariableW(L"SDL_VIDEO_WINDOW_POS", position);
+    }
+
+    return RealSdlSetVideoMode(width, height, bpp, flags);
+}
+
 typedef struct { const char *name; void *hook; } Redirect;
 
-static void PatchModule(HMODULE module, const Redirect *redirects, int count)
+static void PatchModuleImports(HMODULE module, const char *fromDll, const Redirect *redirects, int count)
 {
     BYTE *base = (BYTE *)module;
     IMAGE_DOS_HEADER *dos = (IMAGE_DOS_HEADER *)base;
@@ -355,7 +391,7 @@ static void PatchModule(HMODULE module, const Redirect *redirects, int count)
     {
         const char *dll = (const char *)(base + imp->Name);
         IMAGE_THUNK_DATA *names, *thunks;
-        if (lstrcmpiA(dll, "user32.dll") != 0 || imp->OriginalFirstThunk == 0) continue;
+        if (lstrcmpiA(dll, fromDll) != 0 || imp->OriginalFirstThunk == 0) continue;
         names = (IMAGE_THUNK_DATA *)(base + imp->OriginalFirstThunk);
         thunks = (IMAGE_THUNK_DATA *)(base + imp->FirstThunk);
         for (; names->u1.AddressOfData != 0; names++, thunks++)
@@ -378,6 +414,13 @@ static void PatchModule(HMODULE module, const Redirect *redirects, int count)
             }
         }
     }
+}
+
+static void PatchModule(HMODULE module, const Redirect *redirects, int count)
+{
+    static const Redirect sdl[] = { { "SDL_SetVideoMode", (void *)HookSdlSetVideoMode } };
+    PatchModuleImports(module, "user32.dll", redirects, count);
+    if (RealSdlSetVideoMode != NULL) PatchModuleImports(module, "SDL.dll", sdl, 1);
 }
 
 /* Patches every module already loaded in the process (the emulator and SDL.dll are loaded before
@@ -409,6 +452,10 @@ static void RedirectDisplayModes(void)
     RealChangeExW = (ChangeDisplaySettingsExW_t)GetProcAddress(user32, "ChangeDisplaySettingsExW");
     RealEnumA = (EnumDisplaySettingsA_t)GetProcAddress(user32, "EnumDisplaySettingsA");
     RealEnumW = (EnumDisplaySettingsW_t)GetProcAddress(user32, "EnumDisplaySettingsW");
+    {
+        HMODULE sdl = GetModuleHandleW(L"SDL.dll");
+        if (sdl != NULL) RealSdlSetVideoMode = (SDL_SetVideoMode_t)GetProcAddress(sdl, "SDL_SetVideoMode");
+    }
     RealSetWindowPos = (SetWindowPos_t)GetProcAddress(user32, "SetWindowPos");
     RealMoveWindow = (MoveWindow_t)GetProcAddress(user32, "MoveWindow");
     if (!RealChangeExA || !RealChangeExW || !RealEnumA || !RealEnumW || !RealSetWindowPos || !RealMoveWindow) return;
