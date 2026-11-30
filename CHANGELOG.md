@@ -6,6 +6,16 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Settings: the "Wait for the game window up to" label was cut off.
+- Settings now show `%APPDATA%\...` paths instead of the full user profile path.
+- The privacy text in Settings now mentions the update check.
+
+### Added
+
+- Screenshots in the README.
+
 ## [0.2.0] - 2026-11-29
 
 ### Added

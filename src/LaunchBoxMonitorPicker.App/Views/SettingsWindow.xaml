@@ -22,14 +22,14 @@
           <StackPanel Margin="16">
             <TextBlock Text="Routing" Style="{StaticResource Subheading}" />
             <StackPanel Orientation="Horizontal" Margin="0,4">
-              <TextBlock Text="Games open:" VerticalAlignment="Center" Width="190" />
+              <TextBlock Text="Games open:" VerticalAlignment="Center" Width="230" />
               <ComboBox x:Name="DefaultPresentation" Width="200" />
             </StackPanel>
             <CheckBox x:Name="MakePrimary" Content="Open games directly on the game monitor (it becomes the primary display while a game runs)" />
             <TextBlock Style="{StaticResource Hint}" Margin="20,0,0,6" Text="Recommended. Emulators start on the primary display, so this makes games open on the game monitor instead of appearing on the main screen first. Your normal layout comes back when the game exits." />
             <CheckBox x:Name="KeepOnMonitor" Content="Move the game back if it leaves the game monitor or is resized by the emulator" />
             <StackPanel Orientation="Horizontal" Margin="0,4">
-              <TextBlock Text="Wait for the game window up to:" VerticalAlignment="Center" Width="190" />
+              <TextBlock Text="Wait for the game window up to:" VerticalAlignment="Center" Width="230" />
               <TextBox x:Name="SearchTimeout" Width="60" />
               <TextBlock Text=" seconds" VerticalAlignment="Center" />
             </StackPanel>
@@ -47,7 +47,7 @@
               <Button Content="Open log folder" Click="OnOpenLogs" />
               <TextBlock x:Name="LogPathText" Margin="10,0,0,0" VerticalAlignment="Center" Style="{StaticResource Hint}" />
             </StackPanel>
-            <TextBlock Style="{StaticResource Hint}" Margin="0,4,0,0" Text="Attach the newest log file when reporting a problem. Logs stay on this computer; the app makes no network connections." />
+            <TextBlock Style="{StaticResource Hint}" Margin="0,4,0,0" Text="Attach the newest log file when reporting a problem. Logs stay on this computer. The app only connects to the internet when you click Check for updates." />
           </StackPanel>
         </ScrollViewer>
       </TabItem>
@@ -189,7 +189,7 @@
           <TextBlock Text="LaunchBox Monitor Picker" Style="{StaticResource Heading}" />
           <TextBlock x:Name="VersionText" />
           <TextBlock Style="{StaticResource Hint}" Margin="0,8,0,0" Text="Opens LaunchBox on one monitor and moves every game you launch onto another, such as a CRT. Works with eXoDOS, eXoWin3x, eXoWin9x, eXoScummVM and any other LaunchBox platform." />
-          <TextBlock Style="{StaticResource Hint}" Margin="0,8,0,0" Text="No telemetry, no ads, no network connections. Everything runs on this computer." />
+          <TextBlock Style="{StaticResource Hint}" Margin="0,8,0,0" Text="No telemetry and no ads. Everything runs on this computer; the only internet connection is when you click Check for updates." />
           <TextBlock x:Name="SettingsPathText" Style="{StaticResource Hint}" Margin="0,8,0,0" />
           <Button Content="Run the setup wizard again" HorizontalAlignment="Left" Margin="0,16,0,0" Click="OnRunWizard" />
 

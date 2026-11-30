@@ -70,8 +70,9 @@ public partial class SettingsWindow : Window
         BuiltInEmulatorGrid.ItemsSource = EmulatorProfile.Defaults().Select(EmulatorRowViewModel.From).ToList();
 
         VersionText.Text = $"Version {Composition.Version}";
-        SettingsPathText.Text = $"Settings: {paths.SettingsFile}";
-        LogPathText.Text = paths.LogDirectory;
+        SettingsPathText.Text = $"Settings: {FriendlyPath(paths.SettingsFile)}";
+        LogPathText.Text = FriendlyPath(paths.LogDirectory);
+        LogPathText.ToolTip = paths.LogDirectory;
 
         LoadFrom(settings.Current);
     }
@@ -438,6 +439,13 @@ public partial class SettingsWindow : Window
     {
         var url = string.IsNullOrEmpty(_availableUpdate?.PageUrl) ? UpdateSource.Default.ReleasesPageUrl : _availableUpdate.PageUrl;
         Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+    }
+
+    /// <summary>Shows %APPDATA% instead of the user's own profile path (shorter, and nothing personal on screen).</summary>
+    private static string FriendlyPath(string path)
+    {
+        var appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+        return path.StartsWith(appData, StringComparison.OrdinalIgnoreCase) ? "%APPDATA%" + path[appData.Length..] : path;
     }
 
     private void OnRunWizard(object sender, RoutedEventArgs e)

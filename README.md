@@ -16,6 +16,21 @@ DREAMM.
 It runs only on your computer: no telemetry and no ads. The only network connection it ever makes
 is when you click **Check for updates**.
 
+## Screenshots
+
+**Setup wizard.** Every monitor is detected and drawn as Windows arranges it. A likely CRT is
+marked but never chosen for you.
+
+![Setup wizard: monitor layout preview and the LaunchBox and Games choice for each monitor](docs/screenshots/setup-wizard.png)
+
+**Test screen.** Test fills the chosen monitor so you can see which physical screen it is.
+
+<img src="docs/screenshots/test-screen.png" width="480" alt="Test screen filling the CRT: This is the GAME monitor, DELL M781s, 1024x768 at 85 Hz" />
+
+**Settings.** Choose how games open, whether the app starts with LaunchBox, and logging.
+
+![Settings, General tab](docs/screenshots/settings-general.png)
+
 ## How it works
 
 1. **The plugin.** A small LaunchBox plugin tells the app when a game is about to start, when it
