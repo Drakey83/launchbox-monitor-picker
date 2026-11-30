@@ -123,9 +123,11 @@ public class PluginTests
     {
         var pipeName = "lbmp-ack-" + Guid.NewGuid().ToString("N");
         // Minimal stand-in for the helper: read one line, work for 300 ms, acknowledge.
+        // The pipe is created before the client connects, as the real helper's is (it listens from start-up).
+        var pipe = new System.IO.Pipes.NamedPipeServerStream(pipeName, System.IO.Pipes.PipeDirection.InOut, 1, System.IO.Pipes.PipeTransmissionMode.Byte, System.IO.Pipes.PipeOptions.Asynchronous | System.IO.Pipes.PipeOptions.CurrentUserOnly);
         var server = Task.Run(async () =>
         {
-            await using var pipe = new System.IO.Pipes.NamedPipeServerStream(pipeName, System.IO.Pipes.PipeDirection.InOut, 1, System.IO.Pipes.PipeTransmissionMode.Byte, System.IO.Pipes.PipeOptions.Asynchronous | System.IO.Pipes.PipeOptions.CurrentUserOnly);
+            await using var owned = pipe;
             await pipe.WaitForConnectionAsync();
             using var reader = new StreamReader(pipe, leaveOpen: true);
             await reader.ReadLineAsync();
