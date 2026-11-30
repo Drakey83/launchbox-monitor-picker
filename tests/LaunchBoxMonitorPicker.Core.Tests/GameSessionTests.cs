@@ -531,6 +531,22 @@ public class GameSessionTests
     }
 
     [Fact]
+    public void Fullscreen_game_that_loses_topmost_on_a_video_mode_change_gets_it_back()
+    {
+        var session = CreateSession();
+        LaunchEmulator(Dosbox074, new PixelRect(1400, 480, 640, 480));
+        Run(session, _time, TimeSpan.FromSeconds(5));
+        Assert.True(_windows.Get(GameWindow).IsTopmost);
+
+        // SDL 1.2 calls SetWindowPos(HWND_NOTOPMOST) when the game switches video mode.
+        _windows.Update(GameWindow, w => w with { IsTopmost = false });
+        Run(session, _time, TimeSpan.FromSeconds(1));
+
+        Assert.True(_windows.Get(GameWindow).IsTopmost);
+        Assert.Equal(2, _windows.Calls.Count(c => c == $"Topmost {GameWindow} True"));
+    }
+
+    [Fact]
     public void Borderless_fullscreen_covers_the_whole_monitor_including_the_taskbar_area()
     {
         var session = CreateSession();

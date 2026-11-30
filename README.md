@@ -172,6 +172,12 @@ GitHub Release. Versions follow [Semantic Versioning](https://semver.org); see
 | `tests/*` | xUnit tests. Win32 is faked; the real display API is never touched by tests. |
 | `docs/` | [Decision record](docs/decision-launch-detection.md), [known limitations](docs/known-limitations.md), [manual test checklist](docs/manual-test-checklist.md). |
 
+## How this project is made
+
+This app is written with the help of AI (Anthropic's Claude, through Claude Code), directed, tested
+and maintained by its author. Every change is built and tested before release; see the tests in
+`tests/` and the [manual test checklist](docs/manual-test-checklist.md).
+
 ## License
 
 [MIT](LICENSE). LaunchBox and Big Box are products of Unbroken Software; this project is not

@@ -296,6 +296,11 @@ typedef BOOL (WINAPI *MoveWindow_t)(HWND, int, int, int, int, BOOL);
 static SetWindowPos_t RealSetWindowPos;
 static MoveWindow_t RealMoveWindow;
 
+/* Set while the program believes it is fullscreen (its SDL 1.2 fullscreen request became a borderless
+   window, see below). Real fullscreen windows are topmost and cover the taskbar; SDL 1.2 instead makes
+   a windowed window HWND_NOTOPMOST on every video mode change, which lets the taskbar back on top. */
+static volatile LONG g_believesFullscreen;
+
 /* Top-level, not minimized or maximized: the windows the game monitor rule applies to. */
 static BOOL IsGuardedWindow(HWND hwnd)
 {
@@ -325,6 +330,9 @@ static BOOL WINAPI HookSetWindowPos(HWND hwnd, HWND after, int x, int y, int cx,
         }
     }
 
+    if (g_believesFullscreen && after == HWND_NOTOPMOST && !(flags & SWP_NOZORDER) && IsGuardedWindow(hwnd))
+        after = HWND_TOPMOST;
+
     return RealSetWindowPos(hwnd, after, x, y, cx, cy, flags);
 }
 
@@ -348,9 +356,20 @@ static BOOL WINAPI HookMoveWindow(HWND hwnd, int x, int y, int cx, int cy, BOOL 
 typedef void *(__cdecl *SDL_SetVideoMode_t)(int, int, int, unsigned int);
 static SDL_SetVideoMode_t RealSdlSetVideoMode;
 
+static BOOL CALLBACK MakeTopmost(HWND hwnd, LPARAM unused)
+{
+    (void)unused;
+    if (IsWindowVisible(hwnd) && IsGuardedWindow(hwnd))
+        RealSetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    return TRUE;
+}
+
 static void *__cdecl HookSdlSetVideoMode(int width, int height, int bpp, unsigned int flags)
 {
-    if (flags & SDL_FULLSCREEN_FLAG)
+    BOOL fullscreen = (flags & SDL_FULLSCREEN_FLAG) != 0;
+    void *surface;
+
+    if (fullscreen)
     {
         WCHAR position[32];
         int x, y;
@@ -368,7 +387,13 @@ static void *__cdecl HookSdlSetVideoMode(int width, int height, int bpp, unsigne
         SetEnvironmentVariableW(L"SDL_VIDEO_WINDOW_POS", position);
     }
 
-    return RealSdlSetVideoMode(width, height, bpp, flags);
+    InterlockedExchange(&g_believesFullscreen, fullscreen);
+    surface = RealSdlSetVideoMode(width, height, bpp, flags);
+
+    /* SDL creates its window on this thread; like real fullscreen, keep it above the taskbar. */
+    if (fullscreen && surface != NULL)
+        EnumThreadWindows(GetCurrentThreadId(), MakeTopmost, 0);
+    return surface;
 }
 
 typedef struct { const char *name; void *hook; } Redirect;

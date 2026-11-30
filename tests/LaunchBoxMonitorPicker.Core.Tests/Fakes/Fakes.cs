@@ -143,6 +143,11 @@ public sealed class FakeWindowService : IWindowService
     public bool SetTopmost(nint handle, bool topmost)
     {
         Calls.Add($"Topmost {handle} {topmost}");
+        if (_windows.ContainsKey(handle))
+        {
+            Update(handle, w => w with { IsTopmost = topmost });
+        }
+
         return true;
     }
 

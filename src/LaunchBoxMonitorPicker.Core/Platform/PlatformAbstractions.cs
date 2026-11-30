@@ -42,6 +42,9 @@ public sealed record WindowInfo
     /// <summary>Has a caption or sizing border (i.e. is a normal framed window).</summary>
     public bool HasFrame { get; init; }
 
+    /// <summary>Has the WS_EX_TOPMOST extended style (stays above normal windows and the taskbar).</summary>
+    public bool IsTopmost { get; init; }
+
     public bool IsForeground { get; init; }
 }
 

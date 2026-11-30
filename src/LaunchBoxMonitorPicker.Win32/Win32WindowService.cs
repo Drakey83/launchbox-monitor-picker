@@ -201,6 +201,7 @@ public sealed class Win32WindowService : IWindowService
             IsOwned = NativeMethods.GetWindow(handle, GW_OWNER) != 0,
             IsToolWindow = (exStyle & WindowStyleMath.WS_EX_TOOLWINDOW) != 0,
             HasFrame = WindowStyleMath.HasFrame(style),
+            IsTopmost = (exStyle & 0x8 /* WS_EX_TOPMOST */) != 0,
             IsForeground = handle == foreground,
         };
     }

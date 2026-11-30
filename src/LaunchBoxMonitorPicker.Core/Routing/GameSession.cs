@@ -96,6 +96,7 @@ public sealed class GameSession
     private bool _sizeLocked;
     private IDisposable? _backdrop;
     private nint _topmostWindow;
+    private bool _reassertedTopmost;
     private (int Width, int Height) _lastCorrectionSize;
 
     /// <summary>
@@ -490,6 +491,18 @@ public sealed class GameSession
         if (target is null)
         {
             return;
+        }
+
+        // SDL 1.2 makes its window "not topmost" again whenever the game changes video mode (it treats
+        // it as a normal window), which lets the game monitor's taskbar back on top. Put it back.
+        if (_topmostWindow == window.Handle && !window.IsTopmost)
+        {
+            _windows.SetTopmost(window.Handle, true);
+            if (!_reassertedTopmost)
+            {
+                _reassertedTopmost = true;
+                _logger.LogInformation("Game window stopped being topmost (video mode change); keeping it above the taskbar");
+            }
         }
 
         // The emulator switched itself to fullscreen after it was placed (eXo's DOSBox does this once
