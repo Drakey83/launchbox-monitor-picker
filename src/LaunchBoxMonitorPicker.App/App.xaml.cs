@@ -143,7 +143,7 @@ public partial class App : Application
             TimeSpan.FromMinutes(1));
     }
 
-    private void OnPluginMessage(LaunchEventMessage message)
+    private LaunchAck OnPluginMessage(LaunchEventMessage message)
     {
         if (message.Kind == LaunchEventKind.FrontendStarted)
         {
@@ -152,10 +152,10 @@ public partial class App : Application
                 _ = PlaceFrontendAsync(message.LaunchBoxDirectory);
             }
 
-            return;
+            return LaunchAck.Ok;
         }
 
-        _engine!.HandleMessage(message);
+        return _engine!.HandleMessage(message);
     }
 
     private async Task PlaceFrontendAsync(string launchBoxDirectory)

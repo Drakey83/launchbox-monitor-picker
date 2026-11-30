@@ -474,3 +474,38 @@ public sealed class PluginRefresherTests : IDisposable
         Assert.Equal(0, refresher.RefreshIdleInstalls());
     }
 }
+
+public sealed class ExoDisplayModeTests : IDisposable
+{
+    private readonly TempDir _dir = new();
+
+    public void Dispose() => _dir.Dispose();
+
+    [Fact]
+    public void Reads_and_switches_exo_fullscreen_choice_like_exo_setup()
+    {
+        _dir.CreateFile(@"eXoDOS\LaunchBox.exe");
+        _dir.CreateFile(@"eXoDOS\eXo\util\FULL.SEL", "ECHO is off.\r\n");
+        var install = new LaunchBoxInstall(_dir.Combine("eXoDOS"));
+        Assert.Equal(ExoDosBoxMode.Fullscreen, ExoDisplayMode.Get(install));
+
+        Assert.True(ExoDisplayMode.Set(install, ExoDosBoxMode.Windowed));
+        Assert.Equal(ExoDosBoxMode.Windowed, ExoDisplayMode.Get(install));
+        Assert.False(File.Exists(_dir.Combine("eXoDOS", "eXo", "util", "FULL.SEL")));
+        Assert.Equal("ECHO is off.\r\n", File.ReadAllText(_dir.Combine("eXoDOS", "eXo", "util", "WIN.SEL")));
+
+        Assert.True(ExoDisplayMode.Set(install, ExoDosBoxMode.Fullscreen));
+        Assert.Equal(ExoDosBoxMode.Fullscreen, ExoDisplayMode.Get(install));
+        Assert.False(File.Exists(_dir.Combine("eXoDOS", "eXo", "util", "WIN.SEL")));
+    }
+
+    [Fact]
+    public void Non_exo_installs_are_left_alone()
+    {
+        _dir.CreateFile(@"LB\LaunchBox.exe");
+        var install = new LaunchBoxInstall(_dir.Combine("LB"));
+        Assert.Equal(ExoDosBoxMode.NotApplicable, ExoDisplayMode.Get(install));
+        Assert.False(ExoDisplayMode.Set(install, ExoDosBoxMode.Windowed));
+        Assert.False(Directory.Exists(_dir.Combine("LB", "eXo")));
+    }
+}

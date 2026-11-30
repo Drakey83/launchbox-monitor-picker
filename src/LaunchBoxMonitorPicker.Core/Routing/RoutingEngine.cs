@@ -41,6 +41,8 @@ public sealed class RoutingEngine : IDisposable
     private readonly IBackdropService? _backdrop;
     private readonly PrimaryMonitorSwitcher? _primarySwitcher;
     private readonly HashSet<GameSession> _primaryHolders = [];
+    private readonly IWindowCreationGuard? _creationGuard;
+    private readonly HashSet<GameSession> _guardHolders = [];
     private ITimer? _timer;
     private bool _paused;
 
@@ -54,8 +56,10 @@ public sealed class RoutingEngine : IDisposable
         TimeProvider time,
         ILoggerFactory loggerFactory,
         IBackdropService? backdrop = null,
-        PrimaryMonitorSwitcher? primarySwitcher = null)
+        PrimaryMonitorSwitcher? primarySwitcher = null,
+        IWindowCreationGuard? creationGuard = null)
     {
+        _creationGuard = creationGuard;
         _backdrop = backdrop;
         _primarySwitcher = primarySwitcher;
         _settings = settings;
@@ -132,9 +136,13 @@ public sealed class RoutingEngine : IDisposable
         }
     }
 
-    /// <summary>Handles one message from the plugin. Never throws.</summary>
-    public void HandleMessage(LaunchEventMessage message)
+    /// <summary>
+    /// Handles one message from the plugin and returns the reply. For a routed BeforeLaunch the reply
+    /// carries environment variables that make the emulator open on the game monitor. Never throws.
+    /// </summary>
+    public LaunchAck HandleMessage(LaunchEventMessage message)
     {
+        var ack = LaunchAck.Ok;
         ArgumentNullException.ThrowIfNull(message);
         try
         {
@@ -145,7 +153,7 @@ public sealed class RoutingEngine : IDisposable
             switch (message.Kind)
             {
                 case LaunchEventKind.BeforeLaunch:
-                    StartSession(message);
+                    ack = StartSession(message);
                     GameLaunching?.Invoke(this, message);
                     break;
                 case LaunchEventKind.AfterLaunch:
@@ -180,6 +188,8 @@ public sealed class RoutingEngine : IDisposable
         {
             _logger.LogError(ex, "Failed to handle plugin event {Kind}", message.Kind);
         }
+
+        return ack;
     }
 
     /// <summary>Advances all sessions once. Public so tests can drive it deterministically.</summary>
@@ -248,6 +258,12 @@ public sealed class RoutingEngine : IDisposable
             _sessions.Clear();
             _modeSwitchedMonitors.Clear();
             _primaryHolders.Clear();
+            for (var i = 0; i < _guardHolders.Count; i++)
+            {
+                _creationGuard?.Stop();
+            }
+
+            _guardHolders.Clear();
         }
 
         lock (_displayGate)
@@ -259,7 +275,7 @@ public sealed class RoutingEngine : IDisposable
 
     public void Dispose() => Shutdown();
 
-    private void StartSession(LaunchEventMessage message)
+    private LaunchAck StartSession(LaunchEventMessage message)
     {
         var settings = _settings();
         var monitors = _monitors.GetMonitors();
@@ -285,14 +301,14 @@ public sealed class RoutingEngine : IDisposable
         if (paused)
         {
             _logger.LogInformation("Routing is paused; leaving '{Title}' where it opens", message.GameTitle);
-            return;
+            return LaunchAck.Ok;
         }
 
         var plan = RoutePlanner.Plan(message.GameId, message.Platform, settings, monitors);
         _logger.LogInformation("Plan for '{Title}': {Reason}", message.GameTitle, plan.Reason);
         if (!plan.ShouldRoute || plan.Target is null)
         {
-            return;
+            return LaunchAck.Ok;
         }
 
         if (plan.MatchKind == MonitorMatchKind.FallbackToPrimary)
@@ -330,6 +346,7 @@ public sealed class RoutingEngine : IDisposable
         // opens directly on the game monitor. Never on a fallback monitor. Outside _gate: these
         // calls broadcast display-change messages to every window, including ours.
         var madePrimary = false;
+        var guarded = false;
         string? modeDevice = null;
         lock (_displayGate)
         {
@@ -343,6 +360,15 @@ public sealed class RoutingEngine : IDisposable
                 _modeSwitcher.Apply(plan.Target, new DisplayMode(mode.Width, mode.Height, mode.RefreshHz)))
             {
                 modeDevice = plan.Target.DevicePath;
+            }
+
+            // Installed before the plugin lets LaunchBox start the game: every window the game creates
+            // is then born on the game monitor. Uses the monitor as it is now (after any mode switch).
+            if (_creationGuard is not null)
+            {
+                var current = _monitors.GetMonitors().FirstOrDefault(m =>
+                    string.Equals(m.DevicePath, plan.Target.DevicePath, StringComparison.OrdinalIgnoreCase)) ?? plan.Target;
+                guarded = _creationGuard.Start(current);
             }
         }
 
@@ -358,18 +384,28 @@ public sealed class RoutingEngine : IDisposable
             {
                 _modeSwitchedMonitors[session] = modeDevice;
             }
+
+            if (guarded)
+            {
+                _guardHolders.Add(session);
+            }
         }
 
         StatusChanged?.Invoke(this, EventArgs.Empty);
+
+        // Tell emulators to open on the game monitor (re-read: a primary switch moves coordinates).
+        var target = _monitors.GetMonitors().FirstOrDefault(m =>
+            string.Equals(m.DevicePath, plan.Target.DevicePath, StringComparison.OrdinalIgnoreCase)) ?? plan.Target;
+        return new LaunchAck { Environment = LaunchEnvironment.For(target) };
     }
 
     /// <summary>Display changes a session holds. Taken under _gate, released outside it.</summary>
-    private readonly record struct DisplayHold(string? ModeDevicePath, bool Primary);
+    private readonly record struct DisplayHold(string? ModeDevicePath, bool Primary, bool Guard = false);
 
     private DisplayHold TakeDisplayHold(GameSession session)
     {
         _modeSwitchedMonitors.Remove(session, out var devicePath);
-        return new DisplayHold(devicePath, _primaryHolders.Remove(session));
+        return new DisplayHold(devicePath, _primaryHolders.Remove(session), _guardHolders.Remove(session));
     }
 
     private void ReleaseDisplays(IEnumerable<DisplayHold> holds)
@@ -386,6 +422,11 @@ public sealed class RoutingEngine : IDisposable
                 if (hold.Primary)
                 {
                     _primarySwitcher?.Release();
+                }
+
+                if (hold.Guard)
+                {
+                    _creationGuard?.Stop();
                 }
             }
         }

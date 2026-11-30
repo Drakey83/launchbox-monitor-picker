@@ -485,3 +485,7 @@ $RECYCLE.BIN/
 
 # Local build outputs
 artifacts/
+
+# Native hook build output
+native/bin/
+native/obj/

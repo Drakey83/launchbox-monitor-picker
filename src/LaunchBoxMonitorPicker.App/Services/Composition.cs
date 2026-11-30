@@ -83,7 +83,11 @@ internal static class Composition
             sp.GetRequiredService<TimeProvider>(),
             sp.GetRequiredService<ILoggerFactory>(),
             sp.GetRequiredService<IBackdropService>(),
-            sp.GetRequiredService<PrimaryMonitorSwitcher>()));
+            sp.GetRequiredService<PrimaryMonitorSwitcher>(),
+            sp.GetRequiredService<IWindowCreationGuard>()));
+        services.AddSingleton<IWindowCreationGuard>(sp => new WindowCreationGuard(
+            Path.Combine(AppContext.BaseDirectory, "hook"),
+            sp.GetRequiredService<ILogger<WindowCreationGuard>>()));
         services.AddSingleton(sp => new PrimaryMonitorSwitcher(
             sp.GetRequiredService<IDisplayTopologyService>(),
             paths.PrimaryJournalFile,

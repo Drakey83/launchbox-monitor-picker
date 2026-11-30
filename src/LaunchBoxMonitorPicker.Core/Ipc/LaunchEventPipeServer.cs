@@ -8,14 +8,26 @@ namespace LaunchBoxMonitorPicker.Core.Ipc;
 public sealed class LaunchEventPipeServer : IAsyncDisposable
 {
     private readonly string _pipeName;
-    private readonly Action<LaunchEventMessage> _onMessage;
+    private readonly Func<LaunchEventMessage, LaunchAck> _onMessage;
     private readonly ILogger<LaunchEventPipeServer> _logger;
     private readonly CancellationTokenSource _cts = new();
     private Task? _loop;
 
-    public LaunchEventPipeServer(Action<LaunchEventMessage> onMessage, ILogger<LaunchEventPipeServer> logger, string pipeName = PipeNames.LaunchEvents)
+    public LaunchEventPipeServer(Func<LaunchEventMessage, LaunchAck> onMessage, ILogger<LaunchEventPipeServer> logger, string pipeName = PipeNames.LaunchEvents)
     {
         _onMessage = onMessage;
+        _logger = logger;
+        _pipeName = pipeName;
+    }
+
+    /// <summary>For handlers that never need to send anything back but "ok".</summary>
+    public LaunchEventPipeServer(Action<LaunchEventMessage> onMessage, ILogger<LaunchEventPipeServer> logger, string pipeName = PipeNames.LaunchEvents)
+    {
+        _onMessage = m =>
+        {
+            onMessage(m);
+            return LaunchAck.Ok;
+        };
         _logger = logger;
         _pipeName = pipeName;
     }
@@ -71,14 +83,11 @@ public sealed class LaunchEventPipeServer : IAsyncDisposable
         }
     }
 
-    /// <summary>Line the server writes back after handling a message.</summary>
-    public const string Acknowledgement = "ok";
-
-    private static async Task AcknowledgeAsync(NamedPipeServerStream server, CancellationToken cancellationToken)
+    private static async Task AcknowledgeAsync(NamedPipeServerStream server, LaunchAck ack, CancellationToken cancellationToken)
     {
         try
         {
-            var bytes = Encoding.UTF8.GetBytes(Acknowledgement + "\n");
+            var bytes = Encoding.UTF8.GetBytes(ack.Serialize() + "\n");
             await server.WriteAsync(bytes, cancellationToken).ConfigureAwait(false);
             await server.FlushAsync(cancellationToken).ConfigureAwait(false);
         }
@@ -107,8 +116,8 @@ public sealed class LaunchEventPipeServer : IAsyncDisposable
 
                 // Handled synchronously, then acknowledged: for BeforeLaunch the plugin waits for this
                 // so display changes (primary monitor, resolution) are done before the game starts.
-                _onMessage(message);
-                await AcknowledgeAsync(server, timeout.Token).ConfigureAwait(false);
+                var ack = _onMessage(message);
+                await AcknowledgeAsync(server, ack, timeout.Token).ConfigureAwait(false);
             }
             catch (OperationCanceledException)
             {

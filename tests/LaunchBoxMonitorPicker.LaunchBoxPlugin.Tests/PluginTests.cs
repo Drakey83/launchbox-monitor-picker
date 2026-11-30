@@ -32,10 +32,18 @@ public class PluginTests
 
         public Func<string, bool>? Throw { get; set; }
 
+        public LaunchAck Reply { get; set; } = LaunchAck.Ok;
+
         public bool SendAndWait(string line, TimeSpan timeout)
         {
             Send(line);
             return true;
+        }
+
+        public LaunchAck? SendAndReceive(string line, TimeSpan timeout)
+        {
+            Send(line);
+            return Reply;
         }
 
         public void Send(string line)
@@ -80,15 +88,17 @@ public class PluginTests
 
         public void Send(string line) => SendAndWait(line, TimeSpan.Zero);
 
-        public bool SendAndWait(string line, TimeSpan timeout)
+        public bool SendAndWait(string line, TimeSpan timeout) => SendAndReceive(line, timeout) is not null;
+
+        public LaunchAck? SendAndReceive(string line, TimeSpan timeout)
         {
             if (!starter.Running)
             {
-                return false;
+                return null;
             }
 
             Acknowledged.Add(line);
-            return true;
+            return LaunchAck.Ok;
         }
     }
 
@@ -359,6 +369,103 @@ public class StubCompatibilityTests
 
     private static IEnumerable<MethodInfo> AllMethods(Type type) =>
         type.GetMethods().Concat(type.GetInterfaces().SelectMany(i => i.GetMethods()));
+}
+
+public class LaunchEnvironmentTests
+{
+    private sealed class RecordingSender(LaunchAck reply) : IEventSender
+    {
+        public void Send(string line)
+        {
+        }
+
+        public bool SendAndWait(string line, TimeSpan timeout) => true;
+
+        public LaunchAck? SendAndReceive(string line, TimeSpan timeout) => reply;
+    }
+
+    private sealed class FakeEnvironment : IProcessEnvironment
+    {
+        public Dictionary<string, string?> Values { get; } = [];
+
+        public List<string> Log { get; } = [];
+
+        public void Set(string name, string? value)
+        {
+            Values[name] = value;
+            Log.Add($"{name}={value ?? "<removed>"}");
+        }
+    }
+
+    private static readonly LaunchBoxContext Context = new(1, "LB");
+
+    [Fact]
+    public void Environment_from_the_helper_is_set_before_launch_and_put_back_after()
+    {
+        var name = "LBMP_TEST_" + Guid.NewGuid().ToString("N");
+        var ack = new LaunchAck { Environment = new Dictionary<string, string?> { [name] = "-992,649" } };
+        var env = new FakeEnvironment();
+        var forwarder = new LaunchEventForwarder(new RecordingSender(ack), Context, null, env);
+
+        forwarder.Forward(LaunchEventKind.BeforeLaunch, null, null, null);
+        Assert.Equal("-992,649", env.Values[name]);
+
+        forwarder.Forward(LaunchEventKind.AfterLaunch, null, null, null);
+        Assert.Null(env.Values[name]); // was not set before, so it is removed again
+        Assert.Equal([$"{name}=-992,649", $"{name}=<removed>"], env.Log);
+    }
+
+    [Fact]
+    public void Null_value_removes_a_variable_for_the_launch()
+    {
+        var ack = new LaunchAck { Environment = new Dictionary<string, string?> { ["SDL_VIDEO_CENTERED"] = null } };
+        var env = new FakeEnvironment();
+        new LaunchEventForwarder(new RecordingSender(ack), Context, null, env).Forward(LaunchEventKind.BeforeLaunch, null, null, null);
+        Assert.Equal(["SDL_VIDEO_CENTERED=<removed>"], env.Log);
+    }
+
+    [Fact]
+    public void No_helper_means_no_environment_changes()
+    {
+        var env = new FakeEnvironment();
+        var sender = new NullSender();
+        new LaunchEventForwarder(sender, Context, null, env).Forward(LaunchEventKind.BeforeLaunch, null, null, null);
+        Assert.Empty(env.Log);
+    }
+
+    private sealed class NullSender : IEventSender
+    {
+        public void Send(string line)
+        {
+        }
+
+        public bool SendAndWait(string line, TimeSpan timeout) => false;
+
+        public LaunchAck? SendAndReceive(string line, TimeSpan timeout) => null;
+    }
+
+    [Theory]
+    [InlineData("ok", 0)]
+    [InlineData("ok {\"SDL_VIDEO_WINDOW_POS\":\"-992,649\",\"SDL_VIDEO_CENTERED\":null}", 2)]
+    [InlineData("ok {not json", 0)]
+    public void Acknowledgements_parse(string line, int variables) =>
+        Assert.Equal(variables, LaunchAck.TryParse(line)!.Environment.Count);
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("nope")]
+    public void Non_acknowledgements_are_rejected(string? line) => Assert.Null(LaunchAck.TryParse(line));
+
+    [Fact]
+    public void Ack_round_trips()
+    {
+        var ack = new LaunchAck { Environment = new Dictionary<string, string?> { ["A"] = "1", ["B"] = null } };
+        var parsed = LaunchAck.TryParse(ack.Serialize())!;
+        Assert.Equal("1", parsed.Environment["A"]);
+        Assert.Null(parsed.Environment["B"]);
+        Assert.Equal("ok", LaunchAck.Ok.Serialize());
+    }
 }
 
 public class HelperLookupTests

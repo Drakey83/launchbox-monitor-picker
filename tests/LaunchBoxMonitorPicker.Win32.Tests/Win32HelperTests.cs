@@ -141,3 +141,41 @@ public class TopologyMathTests
     public void Mode_info_struct_has_the_documented_size() =>
         Assert.Equal(64, System.Runtime.InteropServices.Marshal.SizeOf<Native.DISPLAYCONFIG_MODE_INFO>());
 }
+
+public class WindowCreationGuardTests
+{
+    [Fact]
+    public void Missing_hook_files_mean_unavailable_and_start_fails_safely()
+    {
+        using var guard = new WindowCreationGuard(Path.Combine(Path.GetTempPath(), "lbmp-no-hook-" + Guid.NewGuid().ToString("N")),
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<WindowCreationGuard>.Instance);
+        Assert.False(guard.IsAvailable);
+        var monitor = new MonitorInfo { DevicePath = "x", GdiDeviceName = @"\\.\DISPLAY3", Bounds = new PixelRect(-1024, 617, 1024, 768) };
+        Assert.False(guard.Start(monitor));
+        guard.Stop(); // harmless when not started
+    }
+
+    [Fact]
+    public void Shared_block_layout_matches_the_native_hook()
+    {
+        // native/hook/lbmp_hook.c LaunchTarget: magic, x, y, width, height (4 bytes each), expiresTick (8 bytes), pack(4) = 28 bytes.
+        var source = File.ReadAllText(Path.Combine(FindRepoRoot(), "native", "hook", "lbmp_hook.c"));
+        Assert.Contains("#pragma pack(push, 4)", source, StringComparison.Ordinal);
+        Assert.Contains("DWORD magic;", source, StringComparison.Ordinal);
+        Assert.Contains("LONG x, y, width, height;", source, StringComparison.Ordinal);
+        Assert.Contains("ULONGLONG expiresTick;", source, StringComparison.Ordinal);
+        Assert.Contains("#define LAUNCH_TARGET_MAGIC 0x504D424C", source, StringComparison.Ordinal);
+        Assert.Contains(WindowCreationGuard.SharedBlockName.Replace(@"\", @"\\", StringComparison.Ordinal), source, StringComparison.Ordinal);
+    }
+
+    private static string FindRepoRoot()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "LaunchBoxMonitorPicker.sln")))
+        {
+            dir = dir.Parent;
+        }
+
+        return dir?.FullName ?? throw new InvalidOperationException("Repository root not found");
+    }
+}

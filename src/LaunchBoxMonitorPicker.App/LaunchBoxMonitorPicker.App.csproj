@@ -53,6 +53,21 @@
     <PluginOutputPath>$(MSBuildThisFileDirectory)..\LaunchBoxMonitorPicker.LaunchBoxPlugin\bin\$(Configuration)\net8.0-windows\LaunchBoxMonitorPicker.LaunchBoxPlugin.dll</PluginOutputPath>
   </PropertyGroup>
 
+  <!-- Native window-creation hook (built by build/native.ps1), shipped in hook\x86 and hook\x64. -->
+  <ItemGroup>
+    <NativeHook Include="$(MSBuildThisFileDirectory)..\..\native\bin\x86\lbmp_hook.dll;$(MSBuildThisFileDirectory)..\..\native\bin\x86\lbmp_hookhost.exe" Arch="x86" />
+    <NativeHook Include="$(MSBuildThisFileDirectory)..\..\native\bin\x64\lbmp_hook.dll;$(MSBuildThisFileDirectory)..\..\native\bin\x64\lbmp_hookhost.exe" Arch="x64" />
+  </ItemGroup>
+
+  <Target Name="CopyNativeHook" AfterTargets="Build">
+    <Copy SourceFiles="@(NativeHook)" DestinationFolder="$(OutDir)hook\%(NativeHook.Arch)" SkipUnchangedFiles="true" Condition="Exists('%(NativeHook.FullPath)')" />
+  </Target>
+
+  <Target Name="PublishNativeHook" AfterTargets="Publish">
+    <Error Text="Native hook not built. Run build/native.ps1 first." Condition="!Exists('$(MSBuildThisFileDirectory)..\..\native\bin\x64\lbmp_hookhost.exe')" />
+    <Copy SourceFiles="@(NativeHook)" DestinationFolder="$(PublishDir)hook\%(NativeHook.Arch)" SkipUnchangedFiles="true" />
+  </Target>
+
   <Target Name="CopyLaunchBoxPlugin" AfterTargets="Build">
     <Copy SourceFiles="$(PluginOutputPath)" DestinationFolder="$(OutDir)plugin" SkipUnchangedFiles="true" />
   </Target>

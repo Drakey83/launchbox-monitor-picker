@@ -1,0 +1,489 @@
+/*
+ * LaunchBox Monitor Picker - window creation hook.
+ *
+ * Loaded by Windows into GUI processes through a global WH_CBT hook (installed by lbmp_hookhost while
+ * a game is starting/running). It does nothing at all unless the process carries the
+ * LBMP_GAME_RECT environment variable, which only the processes LaunchBox starts for a routed game
+ * inherit (the LaunchBox plugin sets it just before the launch). In those processes:
+ *
+ *   1. HCBT_CREATEWND: every top-level window is created on the game monitor (its CREATESTRUCT
+ *      position is rewritten before the window exists), so it is never shown anywhere else.
+ *   2. The window is subclassed: WM_WINDOWPOSCHANGING keeps it on the game monitor if the program
+ *      later tries to move it elsewhere (for example SDL re-centring on the primary display).
+ *   3. Display-mode calls are redirected to the game monitor: ChangeDisplaySettings(A/W/ExA/ExW) with
+ *      no device name (= primary display) go to the game monitor instead, and EnumDisplaySettings for
+ *      the primary display report the game monitor's modes. So an emulator's own fullscreen
+ *      (SDL 1.2 DOSBox uses the primary display) happens on the game monitor, and the main
+ *      screen's resolution is never changed. GetSystemMetrics(SM_CX/CYSCREEN), which programs use
+ *      for "the desktop size" (primary display), reports the game monitor's size too.
+ *
+ * Console windows: eXo games start from .bat files, so Windows opens a console for them. On current
+ * Windows that window belongs to Windows Terminal (or conhost/OpenConsole), a separate process that
+ * does not inherit the game's environment. While a game is launching, the app publishes the game
+ * monitor in a named shared-memory block (Local\LBMP_LaunchTarget) with an expiry time; in console
+ * host processes this DLL places windows created before that expiry on the game monitor as well.
+ *
+ * Environment (set by the plugin from the helper app's reply):
+ *   LBMP_GAME_RECT    "x,y,width,height"  game monitor bounds in virtual-screen pixels
+ *   LBMP_GAME_DEVICE  "\\.\DISPLAYn"      game monitor GDI device name (for mode redirection)
+ */
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+
+#define MAX_TRACKED 32
+
+static BOOL g_active;
+static BOOL g_consoleHost;
+
+/* Layout of the shared block the app writes (keep in sync with LaunchTargetPublisher.cs). */
+#pragma pack(push, 4)
+typedef struct
+{
+    DWORD magic;          /* 'LBMP' */
+    LONG x, y, width, height;
+    ULONGLONG expiresTick; /* GetTickCount64() value after which the block is ignored */
+} LaunchTarget;
+#pragma pack(pop)
+#define LAUNCH_TARGET_MAGIC 0x504D424C
+static RECT g_target;
+static WCHAR g_deviceW[32];
+static CHAR g_deviceA[32];
+
+static HWND g_hwnd[MAX_TRACKED];
+static WNDPROC g_orig[MAX_TRACKED];
+static BOOL g_unicode[MAX_TRACKED];
+static CRITICAL_SECTION g_lock;
+
+/* ---------------------------------------------------------------- helpers */
+
+static int ParseInt(const WCHAR **p, int *out)
+{
+    int sign = 1, value = 0, digits = 0;
+    while (**p == L' ') (*p)++;
+    if (**p == L'-') { sign = -1; (*p)++; }
+    while (**p >= L'0' && **p <= L'9') { value = value * 10 + (**p - L'0'); (*p)++; digits++; }
+    *out = sign * value;
+    return digits > 0;
+}
+
+static BOOL ReadConfiguration(void)
+{
+    WCHAR buffer[96];
+    DWORD n = GetEnvironmentVariableW(L"LBMP_GAME_RECT", buffer, 96);
+    const WCHAR *p = buffer;
+    int x, y, w, h;
+    if (n == 0 || n >= 96) return FALSE;
+    if (!ParseInt(&p, &x) || *p++ != L',' || !ParseInt(&p, &y) || *p++ != L',' ||
+        !ParseInt(&p, &w) || *p++ != L',' || !ParseInt(&p, &h) || w <= 0 || h <= 0)
+        return FALSE;
+    g_target.left = x; g_target.top = y; g_target.right = x + w; g_target.bottom = y + h;
+
+    n = GetEnvironmentVariableW(L"LBMP_GAME_DEVICE", g_deviceW, 32);
+    if (n == 0 || n >= 32) g_deviceW[0] = 0;
+    WideCharToMultiByte(CP_ACP, 0, g_deviceW, -1, g_deviceA, 32, NULL, NULL);
+    return TRUE;
+}
+
+static BOOL IsConsoleHost(void)
+{
+    WCHAR path[MAX_PATH];
+    const WCHAR *name;
+    DWORD n = GetModuleFileNameW(NULL, path, MAX_PATH);
+    if (n == 0 || n >= MAX_PATH) return FALSE;
+    name = path + n;
+    while (name > path && name[-1] != L'\\') name--;
+    return lstrcmpiW(name, L"WindowsTerminal.exe") == 0 || lstrcmpiW(name, L"OpenConsole.exe") == 0 ||
+           lstrcmpiW(name, L"conhost.exe") == 0;
+}
+
+/* Is a game session still running (the app keeps the shared block open for the whole session)? */
+static BOOL GameSessionActive(void)
+{
+    HANDLE mapping = OpenFileMappingW(FILE_MAP_READ, FALSE, L"Local\\LBMP_LaunchTarget");
+    if (mapping == NULL) return FALSE;
+    CloseHandle(mapping);
+    return TRUE;
+}
+
+/* In a console host: is a game launching right now? If so, use its monitor as the target. */
+static BOOL ReadLaunchTarget(void)
+{
+    BOOL found = FALSE;
+    HANDLE mapping = OpenFileMappingW(FILE_MAP_READ, FALSE, L"Local\\LBMP_LaunchTarget");
+    if (mapping == NULL) return FALSE;
+    {
+        const LaunchTarget *t = (const LaunchTarget *)MapViewOfFile(mapping, FILE_MAP_READ, 0, 0, sizeof(LaunchTarget));
+        if (t != NULL)
+        {
+            if (t->magic == LAUNCH_TARGET_MAGIC && t->width > 0 && t->height > 0 && GetTickCount64() < t->expiresTick)
+            {
+                g_target.left = t->x; g_target.top = t->y;
+                g_target.right = t->x + t->width; g_target.bottom = t->y + t->height;
+                found = TRUE;
+            }
+            UnmapViewOfFile(t);
+        }
+    }
+    CloseHandle(mapping);
+    return found;
+}
+
+static int TargetWidth(void) { return g_target.right - g_target.left; }
+static int TargetHeight(void) { return g_target.bottom - g_target.top; }
+
+/* Position for a window of the given size: centred on the game monitor (top-left if it is larger). */
+static void PlaceOnTarget(int cx, int cy, int *x, int *y)
+{
+    int dx = TargetWidth() - cx, dy = TargetHeight() - cy;
+    *x = g_target.left + (dx > 0 ? dx / 2 : 0);
+    *y = g_target.top + (dy > 0 ? dy / 2 : 0);
+}
+
+/* Entirely on the game monitor (a maximized window's invisible border may overhang slightly). */
+static BOOL InsideTarget(int x, int y, int cx, int cy)
+{
+    const int slack = 16;
+    return x >= g_target.left - slack && y >= g_target.top - slack &&
+           x + cx <= g_target.right + slack && y + cy <= g_target.bottom + slack;
+}
+
+/* Shrinks a size to the game monitor, then centres it there if it is not already entirely on it. */
+static BOOL FitToTarget(int *x, int *y, int *cx, int *cy)
+{
+    BOOL resized = FALSE;
+    if (*cx > TargetWidth()) { *cx = TargetWidth(); resized = TRUE; }
+    if (*cy > TargetHeight()) { *cy = TargetHeight(); resized = TRUE; }
+    if (resized || !InsideTarget(*x, *y, *cx, *cy)) PlaceOnTarget(*cx, *cy, x, y);
+    return resized;
+}
+
+/* ---------------------------------------------------------------- subclass */
+
+static int FindTracked(HWND hwnd)
+{
+    int i;
+    for (i = 0; i < MAX_TRACKED; i++) if (g_hwnd[i] == hwnd) return i;
+    return -1;
+}
+
+static LRESULT CALLBACK GuardProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
+{
+    WNDPROC orig;
+    BOOL unicode;
+    int i;
+
+    EnterCriticalSection(&g_lock);
+    i = FindTracked(hwnd);
+    orig = i >= 0 ? g_orig[i] : NULL;
+    unicode = i >= 0 ? g_unicode[i] : TRUE;
+    if (msg == WM_NCDESTROY && i >= 0) g_hwnd[i] = NULL;
+    LeaveCriticalSection(&g_lock);
+
+    /* Console hosts (Windows Terminal) outlive the game: only guard while the game session runs. */
+    if (msg == WM_WINDOWPOSCHANGING && lParam != 0 && (!g_consoleHost || GameSessionActive()))
+    {
+        WINDOWPOS *pos = (WINDOWPOS *)lParam;
+        /* Minimized windows are normally parked off-screen at -32000, but some (tool windows such as
+           ConPTY's console placeholder) are parked at the primary display's bottom-left corner.
+           Keep every minimized window of the game off all screens. */
+        if (IsIconic(hwnd) && !(pos->flags & SWP_NOMOVE) && (pos->x > -30000 || pos->y > -30000))
+        {
+            pos->x = -32000;
+            pos->y = -32000;
+        }
+        else if (!IsIconic(hwnd) && !IsZoomed(hwnd) && pos->x > -30000 && pos->y > -30000 &&
+            (pos->flags & (SWP_NOMOVE | SWP_NOSIZE)) != (SWP_NOMOVE | SWP_NOSIZE))
+        {
+            RECT r;
+            int x = pos->x, y = pos->y, cx = pos->cx, cy = pos->cy;
+            GetWindowRect(hwnd, &r);
+            if (pos->flags & SWP_NOMOVE) { x = r.left; y = r.top; }
+            if (pos->flags & SWP_NOSIZE) { cx = r.right - r.left; cy = r.bottom - r.top; }
+
+            if (!InsideTarget(x, y, cx, cy) || cx > TargetWidth() || cy > TargetHeight())
+            {
+                if (FitToTarget(&x, &y, &cx, &cy)) { pos->cx = cx; pos->cy = cy; pos->flags &= ~SWP_NOSIZE; }
+                pos->x = x;
+                pos->y = y;
+                pos->flags &= ~SWP_NOMOVE;
+            }
+        }
+    }
+
+    if (orig == NULL) return unicode ? DefWindowProcW(hwnd, msg, wParam, lParam) : DefWindowProcA(hwnd, msg, wParam, lParam);
+    return unicode ? CallWindowProcW(orig, hwnd, msg, wParam, lParam) : CallWindowProcA(orig, hwnd, msg, wParam, lParam);
+}
+
+static void Track(HWND hwnd)
+{
+    int i;
+    static LONG pinned = 0;
+    BOOL unicode = IsWindowUnicode(hwnd);
+
+    /* The subclass procedure lives in this DLL. Windows unloads hook DLLs when the hook is removed,
+       which would leave the window calling freed code, so pin the DLL in this process for its lifetime. */
+    if (InterlockedExchange(&pinned, 1) == 0)
+    {
+        HMODULE self;
+        GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN, (LPCWSTR)(void *)GuardProc, &self);
+    }
+
+    EnterCriticalSection(&g_lock);
+    if (FindTracked(hwnd) < 0)
+    {
+        for (i = 0; i < MAX_TRACKED; i++)
+        {
+            if (g_hwnd[i] == NULL)
+            {
+                g_hwnd[i] = hwnd;
+                g_unicode[i] = unicode;
+                g_orig[i] = unicode
+                    ? (WNDPROC)SetWindowLongPtrW(hwnd, GWLP_WNDPROC, (LONG_PTR)GuardProc)
+                    : (WNDPROC)SetWindowLongPtrA(hwnd, GWLP_WNDPROC, (LONG_PTR)GuardProc);
+                break;
+            }
+        }
+    }
+    LeaveCriticalSection(&g_lock);
+}
+
+/* ---------------------------------------------------------------- display-mode redirection (IAT) */
+
+typedef LONG (WINAPI *ChangeDisplaySettingsA_t)(DEVMODEA *, DWORD);
+typedef LONG (WINAPI *ChangeDisplaySettingsW_t)(DEVMODEW *, DWORD);
+typedef LONG (WINAPI *ChangeDisplaySettingsExA_t)(LPCSTR, DEVMODEA *, HWND, DWORD, LPVOID);
+typedef LONG (WINAPI *ChangeDisplaySettingsExW_t)(LPCWSTR, DEVMODEW *, HWND, DWORD, LPVOID);
+typedef BOOL (WINAPI *EnumDisplaySettingsA_t)(LPCSTR, DWORD, DEVMODEA *);
+typedef BOOL (WINAPI *EnumDisplaySettingsW_t)(LPCWSTR, DWORD, DEVMODEW *);
+
+static ChangeDisplaySettingsExA_t RealChangeExA;
+static ChangeDisplaySettingsExW_t RealChangeExW;
+static EnumDisplaySettingsA_t RealEnumA;
+static EnumDisplaySettingsW_t RealEnumW;
+
+static LPCSTR RedirectA(LPCSTR device) { return (device == NULL || device[0] == 0) && g_deviceA[0] ? g_deviceA : device; }
+/* (Without LBMP_GAME_DEVICE these leave the call unchanged.) */
+static LPCWSTR RedirectW(LPCWSTR device) { return (device == NULL || device[0] == 0) && g_deviceW[0] ? g_deviceW : device; }
+
+static LONG WINAPI HookChangeA(DEVMODEA *mode, DWORD flags) { return RealChangeExA(RedirectA(NULL), mode, NULL, flags, NULL); }
+static LONG WINAPI HookChangeW(DEVMODEW *mode, DWORD flags) { return RealChangeExW(RedirectW(NULL), mode, NULL, flags, NULL); }
+static LONG WINAPI HookChangeExA(LPCSTR d, DEVMODEA *m, HWND h, DWORD f, LPVOID p) { return RealChangeExA(RedirectA(d), m, h, f, p); }
+static LONG WINAPI HookChangeExW(LPCWSTR d, DEVMODEW *m, HWND h, DWORD f, LPVOID p) { return RealChangeExW(RedirectW(d), m, h, f, p); }
+static BOOL WINAPI HookEnumA(LPCSTR d, DWORD i, DEVMODEA *m) { return RealEnumA(RedirectA(d), i, m); }
+static BOOL WINAPI HookEnumW(LPCWSTR d, DWORD i, DEVMODEW *m) { return RealEnumW(RedirectW(d), i, m); }
+
+/* "How big is the screen?" means the primary display to Windows; answer with the game monitor's
+   current size. DOSBox 0.74 uses this for fullresolution=desktop (0x0), which eXo configures. */
+static int WINAPI HookGetSystemMetrics(int index)
+{
+    if (index == SM_CXSCREEN || index == SM_CYSCREEN)
+    {
+        DEVMODEW mode;
+        ZeroMemory(&mode, sizeof(mode));
+        mode.dmSize = sizeof(mode);
+        if (RealEnumW(g_deviceW, ENUM_CURRENT_SETTINGS, &mode))
+            return index == SM_CXSCREEN ? (int)mode.dmPelsWidth : (int)mode.dmPelsHeight;
+        return index == SM_CXSCREEN ? TargetWidth() : TargetHeight();
+    }
+
+    return GetSystemMetrics(index);
+}
+
+/* ---------------------------------------------------------------- window-move redirection (IAT) */
+
+typedef BOOL (WINAPI *SetWindowPos_t)(HWND, HWND, int, int, int, int, UINT);
+typedef BOOL (WINAPI *MoveWindow_t)(HWND, int, int, int, int, BOOL);
+static SetWindowPos_t RealSetWindowPos;
+static MoveWindow_t RealMoveWindow;
+
+/* Top-level, not minimized or maximized: the windows the game monitor rule applies to. */
+static BOOL IsGuardedWindow(HWND hwnd)
+{
+    LONG_PTR style;
+    if (hwnd == NULL || GetAncestor(hwnd, GA_ROOT) != hwnd) return FALSE;
+    style = GetWindowLongPtrW(hwnd, GWL_STYLE);
+    return !(style & WS_CHILD) && !IsIconic(hwnd) && !IsZoomed(hwnd);
+}
+
+/* Every SetWindowPos the game makes on its own top-level windows is checked first: a window that
+   would end up (partly) outside the game monitor is moved, and if necessary shrunk, onto it. Unlike
+   subclassing, this works with SDL 2, which replaces window procedures after creation. */
+static BOOL WINAPI HookSetWindowPos(HWND hwnd, HWND after, int x, int y, int cx, int cy, UINT flags)
+{
+    if ((flags & (SWP_NOMOVE | SWP_NOSIZE)) != (SWP_NOMOVE | SWP_NOSIZE) && IsGuardedWindow(hwnd))
+    {
+        RECT r;
+        int fx = x, fy = y, fcx = cx, fcy = cy;
+        GetWindowRect(hwnd, &r);
+        if (flags & SWP_NOMOVE) { fx = r.left; fy = r.top; }
+        if (flags & SWP_NOSIZE) { fcx = r.right - r.left; fcy = r.bottom - r.top; }
+        if (!InsideTarget(fx, fy, fcx, fcy) || fcx > TargetWidth() || fcy > TargetHeight())
+        {
+            if (FitToTarget(&fx, &fy, &fcx, &fcy)) flags &= ~SWP_NOSIZE;
+            flags &= ~SWP_NOMOVE;
+            x = fx; y = fy; cx = fcx; cy = fcy;
+        }
+    }
+
+    return RealSetWindowPos(hwnd, after, x, y, cx, cy, flags);
+}
+
+static BOOL WINAPI HookMoveWindow(HWND hwnd, int x, int y, int cx, int cy, BOOL repaint)
+{
+    if (IsGuardedWindow(hwnd) && (!InsideTarget(x, y, cx, cy) || cx > TargetWidth() || cy > TargetHeight()))
+        FitToTarget(&x, &y, &cx, &cy);
+    return RealMoveWindow(hwnd, x, y, cx, cy, repaint);
+}
+
+typedef struct { const char *name; void *hook; } Redirect;
+
+static void PatchModule(HMODULE module, const Redirect *redirects, int count)
+{
+    BYTE *base = (BYTE *)module;
+    IMAGE_DOS_HEADER *dos = (IMAGE_DOS_HEADER *)base;
+    IMAGE_NT_HEADERS *nt;
+    IMAGE_DATA_DIRECTORY dir;
+    IMAGE_IMPORT_DESCRIPTOR *imp;
+
+    if (dos->e_magic != IMAGE_DOS_SIGNATURE) return;
+    nt = (IMAGE_NT_HEADERS *)(base + dos->e_lfanew);
+    if (nt->Signature != IMAGE_NT_SIGNATURE) return;
+    dir = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT];
+    if (dir.VirtualAddress == 0) return;
+
+    for (imp = (IMAGE_IMPORT_DESCRIPTOR *)(base + dir.VirtualAddress); imp->Name != 0; imp++)
+    {
+        const char *dll = (const char *)(base + imp->Name);
+        IMAGE_THUNK_DATA *names, *thunks;
+        if (lstrcmpiA(dll, "user32.dll") != 0 || imp->OriginalFirstThunk == 0) continue;
+        names = (IMAGE_THUNK_DATA *)(base + imp->OriginalFirstThunk);
+        thunks = (IMAGE_THUNK_DATA *)(base + imp->FirstThunk);
+        for (; names->u1.AddressOfData != 0; names++, thunks++)
+        {
+            int i;
+            IMAGE_IMPORT_BY_NAME *byName;
+            if (IMAGE_SNAP_BY_ORDINAL(names->u1.Ordinal)) continue;
+            byName = (IMAGE_IMPORT_BY_NAME *)(base + names->u1.AddressOfData);
+            for (i = 0; i < count; i++)
+            {
+                if (lstrcmpA((const char *)byName->Name, redirects[i].name) == 0)
+                {
+                    DWORD old;
+                    if (VirtualProtect(&thunks->u1.Function, sizeof(ULONG_PTR), PAGE_READWRITE, &old))
+                    {
+                        thunks->u1.Function = (ULONG_PTR)redirects[i].hook;
+                        VirtualProtect(&thunks->u1.Function, sizeof(ULONG_PTR), old, &old);
+                    }
+                }
+            }
+        }
+    }
+}
+
+/* Patches every module already loaded in the process (the emulator and SDL.dll are loaded before
+   their first window is created, which is when this DLL arrives). */
+static void RedirectDisplayModes(void)
+{
+    static const Redirect redirects[] =
+    {
+        { "ChangeDisplaySettingsA", (void *)HookChangeA },
+        { "ChangeDisplaySettingsW", (void *)HookChangeW },
+        { "ChangeDisplaySettingsExA", (void *)HookChangeExA },
+        { "ChangeDisplaySettingsExW", (void *)HookChangeExW },
+        { "EnumDisplaySettingsA", (void *)HookEnumA },
+        { "EnumDisplaySettingsW", (void *)HookEnumW },
+        { "GetSystemMetrics", (void *)HookGetSystemMetrics },
+        { "SetWindowPos", (void *)HookSetWindowPos },
+        { "MoveWindow", (void *)HookMoveWindow },
+    };
+    HMODULE user32 = GetModuleHandleW(L"user32.dll");
+    HMODULE self = NULL;
+    HMODULE modules[512];
+    DWORD needed = 0, i;
+    typedef BOOL (WINAPI *EnumModules_t)(HANDLE, HMODULE *, DWORD, LPDWORD);
+    EnumModules_t enumModules;
+    HMODULE kernel = GetModuleHandleW(L"kernel32.dll");
+
+    if (user32 == NULL || kernel == NULL) return;
+    RealChangeExA = (ChangeDisplaySettingsExA_t)GetProcAddress(user32, "ChangeDisplaySettingsExA");
+    RealChangeExW = (ChangeDisplaySettingsExW_t)GetProcAddress(user32, "ChangeDisplaySettingsExW");
+    RealEnumA = (EnumDisplaySettingsA_t)GetProcAddress(user32, "EnumDisplaySettingsA");
+    RealEnumW = (EnumDisplaySettingsW_t)GetProcAddress(user32, "EnumDisplaySettingsW");
+    RealSetWindowPos = (SetWindowPos_t)GetProcAddress(user32, "SetWindowPos");
+    RealMoveWindow = (MoveWindow_t)GetProcAddress(user32, "MoveWindow");
+    if (!RealChangeExA || !RealChangeExW || !RealEnumA || !RealEnumW || !RealSetWindowPos || !RealMoveWindow) return;
+
+    enumModules = (EnumModules_t)GetProcAddress(kernel, "K32EnumProcessModules");
+    if (enumModules == NULL || !enumModules(GetCurrentProcess(), modules, sizeof(modules), &needed)) return;
+    /* Patched imports point into this DLL: pin it so removing the hook can never unload it under the game. */
+    GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN,
+                       (LPCWSTR)(void *)RedirectDisplayModes, &self);
+    for (i = 0; i < needed / sizeof(HMODULE) && i < 512; i++)
+    {
+        if (modules[i] == user32 || modules[i] == self) continue;
+        PatchModule(modules[i], redirects, (int)(sizeof(redirects) / sizeof(redirects[0])));
+    }
+}
+
+/* ---------------------------------------------------------------- hook entry point */
+
+LRESULT CALLBACK LbmpCbtProc(int code, WPARAM wParam, LPARAM lParam)
+{
+    if (g_consoleHost && code == HCBT_CREATEWND)
+    {
+        /* Console window of a launching game: place it on the game monitor. Only real, visible-sized
+           top-level windows; only while the app says a game is launching. */
+        CREATESTRUCTW *cs = ((CBT_CREATEWNDW *)lParam)->lpcs;
+        if (!(cs->style & WS_CHILD) && cs->hwndParent == NULL && ReadLaunchTarget())
+        {
+            int x = cs->x == CW_USEDEFAULT ? g_target.left : cs->x;
+            int y = cs->y == CW_USEDEFAULT ? g_target.top : cs->y;
+            int cx = cs->cx == CW_USEDEFAULT ? TargetWidth() * 3 / 4 : cs->cx;
+            int cy = cs->cy == CW_USEDEFAULT ? TargetHeight() * 3 / 4 : cs->cy;
+            FitToTarget(&x, &y, &cx, &cy);
+            cs->x = x; cs->y = y; cs->cx = cx; cs->cy = cy;
+            Track((HWND)wParam);
+        }
+    }
+
+    if (g_active && code == HCBT_CREATEWND)
+    {
+        static LONG patched = 0;
+        HWND hwnd = (HWND)wParam;
+        CREATESTRUCTW *cs = ((CBT_CREATEWNDW *)lParam)->lpcs;
+
+        if (InterlockedExchange(&patched, 1) == 0) RedirectDisplayModes();
+
+        if (!(cs->style & WS_CHILD) && cs->hwndParent != HWND_MESSAGE)
+        {
+            int x = cs->x == CW_USEDEFAULT ? g_target.left : cs->x;
+            int y = cs->y == CW_USEDEFAULT ? g_target.top : cs->y;
+            int cx = cs->cx == CW_USEDEFAULT ? TargetWidth() * 3 / 4 : cs->cx;
+            int cy = cs->cy == CW_USEDEFAULT ? TargetHeight() * 3 / 4 : cs->cy;
+            /* Windows created at 0x0 and sized later (SDL does this) are placed at the monitor's corner. */
+            if (cx <= 0 || cy <= 0) { x = g_target.left; y = g_target.top; }
+            else FitToTarget(&x, &y, &cx, &cy);
+            cs->x = x; cs->y = y;
+            if (cs->cx == CW_USEDEFAULT || cs->cx > cx) cs->cx = cx;
+            if (cs->cy == CW_USEDEFAULT || cs->cy > cy) cs->cy = cy;
+            (void)hwnd;
+
+        }
+    }
+
+    return CallNextHookEx(NULL, code, wParam, lParam);
+}
+
+BOOL WINAPI DllMain(HINSTANCE instance, DWORD reason, LPVOID reserved)
+{
+    (void)reserved;
+    if (reason == DLL_PROCESS_ATTACH)
+    {
+        DisableThreadLibraryCalls(instance);
+        InitializeCriticalSection(&g_lock);
+        g_active = ReadConfiguration();
+        g_consoleHost = !g_active && IsConsoleHost();
+    }
+
+    return TRUE;
+}

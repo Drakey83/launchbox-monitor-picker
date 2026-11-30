@@ -16,7 +16,10 @@ internal sealed class PipeEventSender : IEventSender
 
     public void Send(string line) => SendAndWait(line, TimeSpan.Zero);
 
-    public bool SendAndWait(string line, TimeSpan timeout)
+    public bool SendAndWait(string line, TimeSpan timeout) => SendAndReceive(line, timeout) is not null;
+
+    /// <summary>Sends and returns the helper's reply, or null (helper not running, slow, or no reply wanted).</summary>
+    public LaunchAck? SendAndReceive(string line, TimeSpan timeout)
     {
         try
         {
@@ -27,18 +30,18 @@ internal sealed class PipeEventSender : IEventSender
             client.Flush();
             if (timeout <= TimeSpan.Zero)
             {
-                return true;
+                return LaunchAck.Ok;
             }
 
             using var cts = new CancellationTokenSource(timeout);
-            using var reader = new StreamReader(client, Encoding.UTF8, false, 64, leaveOpen: true);
+            using var reader = new StreamReader(client, Encoding.UTF8, false, 256, leaveOpen: true);
             var reply = reader.ReadLineAsync(cts.Token).AsTask().GetAwaiter().GetResult();
-            return reply == "ok";
+            return LaunchAck.TryParse(reply);
         }
         catch (Exception ex) when (ex is TimeoutException or IOException or UnauthorizedAccessException or InvalidOperationException or OperationCanceledException)
         {
             // Helper not running, not reachable, or slow: the game launches anyway.
-            return false;
+            return null;
         }
     }
 }

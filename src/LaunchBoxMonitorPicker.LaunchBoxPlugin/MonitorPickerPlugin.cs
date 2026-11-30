@@ -73,6 +73,20 @@ internal interface IEventSender
 
     /// <summary>Sends and waits for the helper's acknowledgement. Returns false on timeout or if the helper is not running.</summary>
     bool SendAndWait(string line, TimeSpan timeout);
+
+    /// <summary>Sends and returns the helper's reply, or null on timeout or if the helper is not running.</summary>
+    LaunchAck? SendAndReceive(string line, TimeSpan timeout);
+}
+
+/// <summary>Sets and later clears environment variables in this (LaunchBox's) process.</summary>
+internal interface IProcessEnvironment
+{
+    void Set(string name, string? value);
+}
+
+internal sealed class CurrentProcessEnvironment : IProcessEnvironment
+{
+    public void Set(string name, string? value) => Environment.SetEnvironmentVariable(name, value);
 }
 
 /// <summary>Builds messages and sends them, in order, on a background thread.</summary>
@@ -81,14 +95,17 @@ internal sealed class LaunchEventForwarder
     private readonly IEventSender _sender;
     private readonly LaunchBoxContext _context;
     private readonly IHelperStarter? _starter;
+    private readonly IProcessEnvironment _environment;
+    private readonly Dictionary<string, string?> _previousEnvironment = [];
     private readonly object _gate = new();
     private Task _queue = Task.CompletedTask;
 
-    public LaunchEventForwarder(IEventSender sender, LaunchBoxContext context, IHelperStarter? starter = null)
+    public LaunchEventForwarder(IEventSender sender, LaunchBoxContext context, IHelperStarter? starter = null, IProcessEnvironment? environment = null)
     {
         _sender = sender;
         _context = context;
         _starter = starter;
+        _environment = environment ?? new CurrentProcessEnvironment();
     }
 
     /// <summary>How long a launch waits for a helper the plugin just started to begin listening.</summary>
@@ -166,9 +183,10 @@ internal sealed class LaunchEventForwarder
             try
             {
                 Pending.Wait(TimeSpan.FromSeconds(1));
-                if (!_sender.SendAndWait(line, BeforeLaunchWait))
+                var ack = _sender.SendAndReceive(line, BeforeLaunchWait) ?? StartHelperAndRetry(line);
+                if (ack is not null)
                 {
-                    StartHelperAndRetry(line);
+                    ApplyEnvironment(ack);
                 }
             }
             catch (Exception)
@@ -177,6 +195,12 @@ internal sealed class LaunchEventForwarder
             }
 
             return;
+        }
+
+        if (kind is LaunchEventKind.AfterLaunch or LaunchEventKind.Exited)
+        {
+            // The game has inherited the variables by now; never leave them for later launches.
+            RestoreEnvironment();
         }
 
         lock (_gate)
@@ -194,23 +218,56 @@ internal sealed class LaunchEventForwarder
     /// The helper was not reachable: if it is not running (closed, or LaunchBox started before it),
     /// start it and give it a few seconds to start listening, so this game is still routed.
     /// </summary>
-    private void StartHelperAndRetry(string line)
+    private LaunchAck? StartHelperAndRetry(string line)
     {
         if (_starter is null || _starter.IsRunning() || !_starter.TryStart(_context.Directory))
         {
-            return;
+            return null;
         }
 
         var deadline = DateTime.UtcNow + HelperStartWait;
         while (DateTime.UtcNow < deadline)
         {
-            if (_sender.SendAndWait(line, BeforeLaunchWait))
+            var ack = _sender.SendAndReceive(line, BeforeLaunchWait);
+            if (ack is not null)
             {
-                return;
+                return ack;
             }
 
             Thread.Sleep(200);
         }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Sets the variables the helper asked for in LaunchBox's process. LaunchBox starts the game right
+    /// after this method returns, and the game inherits them (that is how DOSBox is told to open on the
+    /// game monitor). Previous values are remembered and put back after the launch.
+    /// </summary>
+    private void ApplyEnvironment(LaunchAck ack)
+    {
+        RestoreEnvironment();
+        foreach (var (name, value) in ack.Environment)
+        {
+            if (string.IsNullOrWhiteSpace(name))
+            {
+                continue;
+            }
+
+            _previousEnvironment[name] = Environment.GetEnvironmentVariable(name);
+            _environment.Set(name, value);
+        }
+    }
+
+    private void RestoreEnvironment()
+    {
+        foreach (var (name, previous) in _previousEnvironment)
+        {
+            _environment.Set(name, previous);
+        }
+
+        _previousEnvironment.Clear();
     }
 
     internal LaunchEventMessage BuildMessage(LaunchEventKind kind, IGame? game, IAdditionalApplication? app, IEmulator? emulator) => new()

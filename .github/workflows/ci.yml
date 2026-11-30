@@ -19,6 +19,10 @@ jobs:
         with:
           global-json-file: global.json
 
+      - name: Build native window-creation hook (x86 + x64)
+        shell: pwsh
+        run: ./build/native.ps1
+
       - name: Restore
         run: dotnet restore LaunchBoxMonitorPicker.sln
 

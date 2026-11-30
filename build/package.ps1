@@ -17,6 +17,7 @@ $root = Split-Path -Parent $PSScriptRoot
 $artifacts = Join-Path $root 'artifacts'
 $publish = Join-Path $artifacts 'publish'
 
+& (Join-Path $PSScriptRoot 'native.ps1')
 if (Test-Path $publish) { Remove-Item $publish -Recurse -Force }
 New-Item -ItemType Directory -Force $artifacts | Out-Null
 
@@ -29,6 +30,11 @@ if ($LASTEXITCODE -ne 0) { throw 'dotnet publish failed' }
 
 $plugin = Join-Path $publish 'plugin/LaunchBoxMonitorPicker.LaunchBoxPlugin.dll'
 if (-not (Test-Path $plugin)) { throw "Plugin missing from publish output: $plugin" }
+foreach ($arch in 'x86', 'x64') {
+    foreach ($file in 'lbmp_hook.dll', 'lbmp_hookhost.exe') {
+        if (-not (Test-Path (Join-Path $publish "hook/$arch/$file"))) { throw "Native hook missing from publish output: hook/$arch/$file" }
+    }
+}
 
 Copy-Item (Join-Path $root 'LICENSE') $publish
 Copy-Item (Join-Path $root 'README.md') $publish

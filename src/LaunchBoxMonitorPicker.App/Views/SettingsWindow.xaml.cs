@@ -297,6 +297,14 @@ public partial class SettingsWindow : Window
         }
     }
 
+    private void OnToggleExoMode(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.Tag is LaunchBoxInstallViewModel install)
+        {
+            StatusText.Text = install.ToggleExoMode();
+        }
+    }
+
     private void OnRemovePlugin(object sender, RoutedEventArgs e)
     {
         if ((sender as FrameworkElement)?.Tag is LaunchBoxInstallViewModel install)

@@ -86,6 +86,7 @@
               <TextBlock Text="Detected LaunchBox installs and the plugin" Style="{StaticResource Subheading}" Margin="0" />
             </DockPanel>
             <TextBlock Style="{StaticResource Hint}" Text="The plugin must be installed in every LaunchBox you start games from. Close LaunchBox before installing, updating or removing it." />
+            <TextBlock Style="{StaticResource Hint}" Margin="0,4,0,0" Text="eXo collections: fullscreen and windowed DOSBox both open only on the game monitor. This switch is the same as the one in eXo's own setup." />
             <ItemsControl x:Name="Installs" Margin="0,6,0,0">
               <ItemsControl.ItemTemplate>
                 <DataTemplate>
@@ -100,6 +101,20 @@
                         <TextBlock Text="{Binding Name}" FontWeight="SemiBold" />
                         <TextBlock Text="{Binding Directory}" Style="{StaticResource Hint}" FontSize="11" />
                         <TextBlock Text="{Binding PluginStatus}" />
+                        <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
+                          <StackPanel.Style>
+                            <Style TargetType="StackPanel">
+                              <Setter Property="Visibility" Value="Collapsed" />
+                              <Style.Triggers>
+                                <DataTrigger Binding="{Binding IsExo}" Value="True">
+                                  <Setter Property="Visibility" Value="Visible" />
+                                </DataTrigger>
+                              </Style.Triggers>
+                            </Style>
+                          </StackPanel.Style>
+                          <TextBlock Text="{Binding ExoModeText}" VerticalAlignment="Center" />
+                          <Button Content="{Binding ExoToggleText}" Margin="8,0,0,0" Padding="6,0" MinWidth="0" Click="OnToggleExoMode" Tag="{Binding}" />
+                        </StackPanel>
                       </StackPanel>
                     </DockPanel>
                   </Border>

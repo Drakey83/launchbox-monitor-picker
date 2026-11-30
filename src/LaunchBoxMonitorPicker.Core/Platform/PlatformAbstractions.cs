@@ -153,6 +153,18 @@ public interface IHelperRegistration
     void Register(string executablePath, bool startWithLaunchBox);
 }
 
+/// <summary>
+/// Makes every window a game creates appear on the game monitor from the moment it is created (a
+/// window-creation hook in the game's processes and their console). Reference counted.
+/// </summary>
+public interface IWindowCreationGuard
+{
+    /// <summary>Activates the guard for <paramref name="target"/>. Returns false if it could not be activated.</summary>
+    bool Start(MonitorInfo target);
+
+    void Stop();
+}
+
 /// <summary>Registers the app to start when the user signs in to Windows.</summary>
 public interface IStartupRegistration
 {

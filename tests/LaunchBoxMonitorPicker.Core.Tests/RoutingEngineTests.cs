@@ -361,3 +361,137 @@ public sealed class RoutingEngineConcurrencyTests : IDisposable
         Assert.Empty(engine.GetActiveGames());
     }
 }
+
+public sealed class LaunchEnvironmentEngineTests : IDisposable
+{
+    private readonly TempDir _dir = new();
+
+    public void Dispose() => _dir.Dispose();
+
+    private RoutingEngine Engine(FakeMonitorService monitors, AppSettings settings) => new(
+        () => settings, monitors, new FakeWindowService(), new FakeProcessService(),
+        new DisplayModeSwitcher(new FakeDisplayModeService(), monitors, _dir.Combine("m.json"), NullLogger<DisplayModeSwitcher>.Instance),
+        new FakeNotifications(), TimeProvider.System, NullLoggerFactory.Instance);
+
+    [Fact]
+    public void Routed_launch_tells_emulators_to_open_on_the_game_monitor()
+    {
+        var monitors = new FakeMonitorService { Monitors = TestMonitors.FiveMonitorSetup() };
+        var crt = monitors.Monitors[2]; // at -1024,617
+        using var engine = Engine(monitors, new AppSettings { GameMonitor = MonitorRef.From(crt) });
+
+        var ack = engine.HandleMessage(new LaunchEventMessage { Kind = LaunchEventKind.BeforeLaunch, LaunchBoxProcessId = 1 });
+
+        Assert.Equal("-992,649", ack.Environment[LaunchEnvironment.SdlWindowPosition]);
+        Assert.Equal("-992,649", ack.Environment[LaunchEnvironment.StagingWindowPosition]);
+        Assert.True(ack.Environment.ContainsKey(LaunchEnvironment.SdlCentered));
+        Assert.Null(ack.Environment[LaunchEnvironment.SdlCentered]);
+    }
+
+    [Fact]
+    public void Paused_or_unrouted_launches_get_a_plain_ok()
+    {
+        var monitors = new FakeMonitorService { Monitors = TestMonitors.FiveMonitorSetup() };
+        var settings = new AppSettings
+        {
+            GameMonitor = MonitorRef.From(monitors.Monitors[2]),
+            PlatformOverrides = [new PlatformOverride { Platform = "Arcade", Override = new RoutingOverride { Target = MonitorTarget.DoNotMove } }],
+        };
+        using var engine = Engine(monitors, settings);
+
+        Assert.Empty(engine.HandleMessage(new LaunchEventMessage { Kind = LaunchEventKind.BeforeLaunch, LaunchBoxProcessId = 1, Platform = "Arcade" }).Environment);
+        engine.Pause();
+        Assert.Empty(engine.HandleMessage(new LaunchEventMessage { Kind = LaunchEventKind.BeforeLaunch, LaunchBoxProcessId = 2 }).Environment);
+        Assert.Empty(engine.HandleMessage(new LaunchEventMessage { Kind = LaunchEventKind.Exited, LaunchBoxProcessId = 2 }).Environment);
+    }
+
+    [Fact]
+    public void Position_follows_any_monitor_layout()
+    {
+        var game = TestMonitors.Make("BBB0002", 3840, -300, 1280, 1024);
+        var env = LaunchEnvironment.For(game);
+        Assert.Equal("3872,-268", env[LaunchEnvironment.SdlWindowPosition]);
+    }
+}
+
+public sealed class WindowCreationGuardEngineTests : IDisposable
+{
+    private readonly TempDir _dir = new();
+
+    public void Dispose() => _dir.Dispose();
+
+    private sealed class FakeGuard : IWindowCreationGuard
+    {
+        public List<string> Calls { get; } = [];
+
+        public bool Accept { get; set; } = true;
+
+        public bool Start(MonitorInfo target)
+        {
+            Calls.Add($"Start {target.Bounds}");
+            return Accept;
+        }
+
+        public void Stop() => Calls.Add("Stop");
+    }
+
+    private (RoutingEngine Engine, FakeGuard Guard, FakeMonitorService Monitors) Create(AppSettings? settings = null)
+    {
+        var monitors = new FakeMonitorService { Monitors = TestMonitors.FiveMonitorSetup() };
+        var guard = new FakeGuard();
+        var s = settings ?? new AppSettings { GameMonitor = MonitorRef.From(monitors.Monitors[2]) };
+        var engine = new RoutingEngine(
+            () => s, monitors, new FakeWindowService(), new FakeProcessService(),
+            new DisplayModeSwitcher(new FakeDisplayModeService(), monitors, _dir.Combine("m.json"), NullLogger<DisplayModeSwitcher>.Instance),
+            new FakeNotifications(), TimeProvider.System, NullLoggerFactory.Instance, null, null, guard);
+        return (engine, guard, monitors);
+    }
+
+    [Fact]
+    public void Guard_is_active_from_before_launch_until_exit()
+    {
+        var (engine, guard, monitors) = Create();
+        using (engine)
+        {
+            var ack = engine.HandleMessage(new LaunchEventMessage { Kind = LaunchEventKind.BeforeLaunch, LaunchBoxProcessId = 1 });
+            Assert.Equal([$"Start {monitors.Monitors[2].Bounds}"], guard.Calls);
+            Assert.Equal("-1024,617,1024,768", ack.Environment[LaunchEnvironment.GameRect]);
+            Assert.Equal(monitors.Monitors[2].GdiDeviceName, ack.Environment[LaunchEnvironment.GameDevice]);
+
+            engine.HandleMessage(new LaunchEventMessage { Kind = LaunchEventKind.Exited, LaunchBoxProcessId = 1 });
+            Assert.Equal("Stop", guard.Calls[^1]);
+        }
+    }
+
+    [Fact]
+    public void Unrouted_or_paused_launches_do_not_start_the_guard()
+    {
+        var (engine, guard, _) = Create(new AppSettings
+        {
+            PlatformOverrides = [new PlatformOverride { Platform = "Arcade", Override = new RoutingOverride { Target = MonitorTarget.DoNotMove } }],
+        });
+        using (engine)
+        {
+            engine.HandleMessage(new LaunchEventMessage { Kind = LaunchEventKind.BeforeLaunch, LaunchBoxProcessId = 1, Platform = "Arcade" });
+            engine.Pause();
+            engine.HandleMessage(new LaunchEventMessage { Kind = LaunchEventKind.BeforeLaunch, LaunchBoxProcessId = 2 });
+            Assert.Empty(guard.Calls);
+        }
+    }
+
+    [Fact]
+    public void Shutdown_stops_a_running_guard_and_failed_start_is_never_stopped()
+    {
+        var (engine, guard, _) = Create();
+        engine.HandleMessage(new LaunchEventMessage { Kind = LaunchEventKind.BeforeLaunch, LaunchBoxProcessId = 1 });
+        engine.Shutdown();
+        Assert.Equal(["Start {X=-1024,Y=617,Width=1024,Height=768}".Replace("{X=-1024,Y=617,Width=1024,Height=768}", guard.Calls[0][6..]), "Stop"], guard.Calls);
+
+        var (engine2, guard2, _) = Create();
+        guard2.Accept = false;
+        engine2.HandleMessage(new LaunchEventMessage { Kind = LaunchEventKind.BeforeLaunch, LaunchBoxProcessId = 1 });
+        engine2.HandleMessage(new LaunchEventMessage { Kind = LaunchEventKind.Exited, LaunchBoxProcessId = 1 });
+        engine2.Dispose();
+        Assert.DoesNotContain("Stop", guard2.Calls);
+    }
+}

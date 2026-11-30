@@ -1,0 +1,3 @@
+LIBRARY lbmp_hook
+EXPORTS
+    LbmpCbtProc
