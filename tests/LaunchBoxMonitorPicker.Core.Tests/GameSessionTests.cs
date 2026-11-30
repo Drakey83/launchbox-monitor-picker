@@ -1,0 +1,439 @@
+using LaunchBoxMonitorPicker.Core.Geometry;
+using LaunchBoxMonitorPicker.Core.Monitors;
+using LaunchBoxMonitorPicker.Core.Platform;
+using LaunchBoxMonitorPicker.Core.Routing;
+using LaunchBoxMonitorPicker.Core.Settings;
+using LaunchBoxMonitorPicker.Core.Tests.Fakes;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
+
+namespace LaunchBoxMonitorPicker.Core.Tests;
+
+public class GameSessionTests
+{
+    private const int LaunchBoxPid = 100;
+    private const int CmdPid = 200;
+    private const int EmulatorPid = 300;
+    private const nint LaunchBoxWindow = 0x10;
+    private const nint GameWindow = 0x30;
+
+    private static readonly DateTimeOffset Start = new(2026, 11, 29, 20, 0, 0, TimeSpan.Zero);
+
+    private readonly FakeTimeProvider _time = new(Start);
+    private readonly FakeMonitorService _monitors = new() { Monitors = TestMonitors.FiveMonitorSetup() };
+    private readonly FakeProcessService _processes = new();
+    private readonly FakeWindowService _windows = new();
+
+    public GameSessionTests()
+    {
+        _processes.Add(LaunchBoxPid, 1, @"E:\eXoDOS\eXoDOS\Core\LaunchBox.exe", Start.AddHours(-1));
+        _windows.Add(new WindowInfo
+        {
+            Handle = LaunchBoxWindow,
+            ProcessId = LaunchBoxPid,
+            ClassName = "HwndWrapper[LaunchBox.exe;;1]",
+            Title = "LaunchBox",
+            Bounds = Primary.Bounds,
+            IsVisible = true,
+        });
+    }
+
+    private MonitorInfo Crt => _monitors.Monitors[2];
+
+    private MonitorInfo Primary => _monitors.Monitors[0];
+
+    private static GameSessionOptions FastOptions => new()
+    {
+        WindowSearchTimeout = TimeSpan.FromSeconds(30),
+        WindowStableFor = TimeSpan.FromMilliseconds(300),
+        MoveVerifyTimeout = TimeSpan.FromSeconds(1),
+        LeaveFullscreenTimeout = TimeSpan.FromSeconds(1),
+        NativeFullscreenTimeout = TimeSpan.FromSeconds(1),
+        ProcessGoneGrace = TimeSpan.FromSeconds(1),
+        CorrectionInterval = TimeSpan.FromMilliseconds(500),
+        MaxCorrections = 3,
+    };
+
+    private GameSession CreateSession(WindowPresentation presentation = WindowPresentation.Fullscreen, GameSessionOptions? options = null)
+    {
+        var plan = new RoutePlan { ShouldRoute = true, Target = Crt, Presentation = presentation };
+        return new GameSession(
+            "Test Game", LaunchBoxPid, Start, plan, _windows, _processes, _monitors,
+            EmulatorProfile.Defaults(), options ?? FastOptions, _time, NullLogger.Instance);
+    }
+
+    private void LaunchEmulator(string exePath, PixelRect bounds, string cls = "SDL_app")
+    {
+        _processes.Add(CmdPid, LaunchBoxPid, @"C:\Windows\System32\cmd.exe", Start.AddMilliseconds(100));
+        _processes.Add(EmulatorPid, CmdPid, exePath, Start.AddMilliseconds(500));
+        _windows.Add(new WindowInfo
+        {
+            Handle = GameWindow,
+            ProcessId = EmulatorPid,
+            ClassName = cls,
+            Title = "DOSBox",
+            Bounds = bounds,
+            IsVisible = true,
+            HasFrame = true,
+            IsForeground = true,
+        });
+    }
+
+    /// <summary>Ticks every 100 ms for the given duration.</summary>
+    private static void Run(GameSession session, FakeTimeProvider time, TimeSpan duration)
+    {
+        var end = time.GetUtcNow() + duration;
+        while (time.GetUtcNow() < end && !session.IsEnded)
+        {
+            session.Tick();
+            time.Advance(TimeSpan.FromMilliseconds(100));
+        }
+    }
+
+    private const string Dosbox074 = @"E:\eXoDOS\eXoDOS\eXo\emulators\dosbox\DOSBox.exe";
+    private const string Staging = @"E:\eXoDOS\eXoDOS\eXo\emulators\dosbox\staging0.81.0a\dosbox.exe";
+
+    /// <summary>SDL 2 behaviour: fullscreen fills whichever monitor the window is on.</summary>
+    private PixelRect? Sdl2Fullscreen(WindowInfo w, FullscreenHotkey key) =>
+        _monitors.Monitors.First(m => m.Bounds.Contains(w.Bounds.Center.X, w.Bounds.Center.Y)).Bounds;
+
+    [Fact]
+    public void Sdl1_dosbox_is_moved_borderless_onto_the_crt()
+    {
+        var session = CreateSession();
+        LaunchEmulator(Dosbox074, new PixelRect(1400, 480, 640, 480));
+
+        Run(session, _time, TimeSpan.FromSeconds(3));
+
+        Assert.Equal(GameSessionState.Placed, session.State);
+        Assert.Equal(Crt.Bounds, _windows.Get(GameWindow).Bounds);
+        Assert.Contains($"RemoveFrame {GameWindow}", _windows.Calls);
+        Assert.Equal("DOSBox (SDL 1.2 builds)", session.EmulatorName);
+    }
+
+    [Fact]
+    public void Launchbox_window_is_never_touched()
+    {
+        var session = CreateSession();
+        LaunchEmulator(Dosbox074, new PixelRect(1400, 480, 640, 480));
+        Run(session, _time, TimeSpan.FromSeconds(5));
+        Assert.DoesNotContain(_windows.Calls, c => c.Contains($" {LaunchBoxWindow} ", StringComparison.Ordinal) || c.EndsWith($" {LaunchBoxWindow}", StringComparison.Ordinal));
+        Assert.Equal(Primary.Bounds, _windows.Get(LaunchBoxWindow).Bounds);
+    }
+
+    [Fact]
+    public void Window_must_be_stable_before_it_is_moved()
+    {
+        var session = CreateSession();
+        LaunchEmulator(Dosbox074, new PixelRect(1400, 480, 640, 480));
+        session.Tick();
+        _time.Advance(TimeSpan.FromMilliseconds(100));
+        session.Tick();
+        Assert.Empty(_windows.Calls);
+        Assert.Equal(GameSessionState.WaitingForWindow, session.State);
+    }
+
+    [Fact]
+    public void Console_prompt_and_setup_dialog_are_ignored_until_the_game_window_appears()
+    {
+        var session = CreateSession();
+        _processes.Add(CmdPid, LaunchBoxPid, "cmd.exe", Start.AddMilliseconds(100));
+        _windows.Add(new WindowInfo { Handle = 0x20, ProcessId = CmdPid, ClassName = "ConsoleWindowClass", Bounds = new PixelRect(0, 0, 800, 600), IsVisible = true });
+        _processes.Add(EmulatorPid, CmdPid, Dosbox074, Start.AddSeconds(1));
+        _windows.Add(new WindowInfo { Handle = 0x21, ProcessId = EmulatorPid, ClassName = "#32770", Bounds = new PixelRect(0, 0, 400, 300), IsVisible = true });
+
+        Run(session, _time, TimeSpan.FromSeconds(5));
+        Assert.Empty(_windows.Calls);
+
+        _windows.Add(new WindowInfo { Handle = GameWindow, ProcessId = EmulatorPid, ClassName = "SDL_app", Bounds = new PixelRect(100, 100, 640, 480), IsVisible = true });
+        Run(session, _time, TimeSpan.FromSeconds(3));
+
+        Assert.Equal(GameSessionState.Placed, session.State);
+        Assert.All(_windows.Calls, c => Assert.Contains($"{GameWindow}", c, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Sdl2_emulator_uses_its_own_fullscreen_after_being_moved()
+    {
+        _windows.OnHotkey = Sdl2Fullscreen;
+        var session = CreateSession();
+        LaunchEmulator(Staging, new PixelRect(1400, 480, 640, 480));
+
+        Run(session, _time, TimeSpan.FromSeconds(3));
+
+        Assert.Equal(GameSessionState.Placed, session.State);
+        Assert.Equal(Crt.Bounds, _windows.Get(GameWindow).Bounds);
+        Assert.Contains($"Hotkey {GameWindow} AltEnter", _windows.Calls);
+        Assert.DoesNotContain($"RemoveFrame {GameWindow}", _windows.Calls);
+    }
+
+    [Fact]
+    public void Native_fullscreen_on_the_wrong_monitor_is_undone_and_borderless_used()
+    {
+        // An SDL 1.2 build behind an SDL 2 rule: fullscreen always lands on the primary monitor.
+        var toggled = false;
+        _windows.OnHotkey = (w, k) =>
+        {
+            toggled = !toggled;
+            return toggled ? Primary.Bounds : new PixelRect(Crt.Bounds.X, Crt.Bounds.Y, 640, 480);
+        };
+        var session = CreateSession();
+        LaunchEmulator(Staging, new PixelRect(1400, 480, 640, 480));
+
+        Run(session, _time, TimeSpan.FromSeconds(6));
+
+        Assert.Equal(GameSessionState.Placed, session.State);
+        Assert.Equal(Crt.Bounds, _windows.Get(GameWindow).Bounds);
+        Assert.Equal(2, _windows.Calls.Count(c => c.StartsWith("Hotkey", StringComparison.Ordinal)));
+        Assert.Contains($"RemoveFrame {GameWindow}", _windows.Calls);
+    }
+
+    [Fact]
+    public void Undeliverable_hotkey_falls_back_to_borderless()
+    {
+        _windows.HotkeyDelivered = false;
+        var session = CreateSession();
+        LaunchEmulator(Staging, new PixelRect(1400, 480, 640, 480));
+
+        Run(session, _time, TimeSpan.FromSeconds(4));
+
+        Assert.Equal(GameSessionState.Placed, session.State);
+        Assert.Equal(Crt.Bounds, _windows.Get(GameWindow).Bounds);
+    }
+
+    [Fact]
+    public void Emulator_ignoring_hotkey_times_out_to_borderless()
+    {
+        _windows.OnHotkey = (_, _) => null;
+        var session = CreateSession();
+        LaunchEmulator(Staging, new PixelRect(1400, 480, 640, 480));
+
+        Run(session, _time, TimeSpan.FromSeconds(5));
+
+        Assert.Equal(GameSessionState.Placed, session.State);
+        Assert.Equal(Crt.Bounds, _windows.Get(GameWindow).Bounds);
+    }
+
+    [Fact]
+    public void Game_already_fullscreen_on_primary_leaves_fullscreen_then_moves()
+    {
+        // eXo's options.conf has fullscreen=true: DOSBox 0.74 opens fullscreen on the primary monitor.
+        _windows.OnHotkey = (_, _) => new PixelRect(1400, 480, 640, 480);
+        var session = CreateSession();
+        LaunchEmulator(Dosbox074, Primary.Bounds);
+
+        Run(session, _time, TimeSpan.FromSeconds(5));
+
+        Assert.Equal(GameSessionState.Placed, session.State);
+        Assert.Equal(Crt.Bounds, _windows.Get(GameWindow).Bounds);
+        Assert.StartsWith("Hotkey", _windows.Calls[0], StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Window_already_fullscreen_on_target_is_left_alone()
+    {
+        var session = CreateSession();
+        LaunchEmulator(Dosbox074, Crt.Bounds);
+        Run(session, _time, TimeSpan.FromSeconds(2));
+        Assert.Equal(GameSessionState.Placed, session.State);
+        Assert.Empty(_windows.Calls);
+    }
+
+    [Fact]
+    public void Windowed_presentation_centres_the_window_in_the_work_area()
+    {
+        var session = CreateSession(WindowPresentation.Windowed);
+        LaunchEmulator(Dosbox074, new PixelRect(1400, 480, 640, 480));
+
+        Run(session, _time, TimeSpan.FromSeconds(3));
+
+        Assert.Equal(GameSessionState.Placed, session.State);
+        Assert.Equal(new PixelRect(0, 0, 640, 480).CenteredIn(Crt.WorkArea), _windows.Get(GameWindow).Bounds);
+        Assert.DoesNotContain($"RemoveFrame {GameWindow}", _windows.Calls);
+    }
+
+    [Fact]
+    public void Minimized_or_maximized_window_is_restored_before_moving()
+    {
+        var session = CreateSession(WindowPresentation.Windowed);
+        LaunchEmulator(Dosbox074, new PixelRect(0, 0, 3440, 1400));
+        _windows.Update(GameWindow, w => w with { IsMaximized = true });
+
+        Run(session, _time, TimeSpan.FromSeconds(3));
+
+        Assert.Contains($"ShowNormal {GameWindow}", _windows.Calls);
+        Assert.Equal(GameSessionState.Placed, session.State);
+    }
+
+    [Fact]
+    public void Stuck_window_is_retried_then_left_where_it_opened()
+    {
+        _windows.MovesTakeEffect = false;
+        var original = new PixelRect(1400, 480, 640, 480);
+        var session = CreateSession();
+        LaunchEmulator(Dosbox074, original);
+
+        Run(session, _time, TimeSpan.FromSeconds(10));
+
+        Assert.Equal(GameSessionState.GaveUp, session.State);
+        Assert.Equal(3, _windows.Calls.Count(c => c.StartsWith("SetBounds", StringComparison.Ordinal)));
+        Assert.Equal(original, _windows.Get(GameWindow).Bounds);
+    }
+
+    [Fact]
+    public void Gives_up_when_no_window_appears_in_time()
+    {
+        var session = CreateSession(options: FastOptions with { WindowSearchTimeout = TimeSpan.FromSeconds(2) });
+        _processes.Add(CmdPid, LaunchBoxPid, "cmd.exe", Start.AddMilliseconds(100));
+        Run(session, _time, TimeSpan.FromSeconds(3));
+        Assert.Equal(GameSessionState.GaveUp, session.State);
+        Assert.Empty(_windows.Calls);
+    }
+
+    [Fact]
+    public void Ends_when_no_game_process_is_ever_seen()
+    {
+        var session = CreateSession(options: FastOptions with { WindowSearchTimeout = TimeSpan.FromSeconds(2) });
+        Run(session, _time, TimeSpan.FromSeconds(5));
+        Assert.Equal(GameSessionState.Ended, session.State);
+    }
+
+    [Fact]
+    public void Ends_when_launchbox_reports_exit()
+    {
+        var session = CreateSession();
+        LaunchEmulator(Dosbox074, new PixelRect(1400, 480, 640, 480));
+        Run(session, _time, TimeSpan.FromSeconds(3));
+        session.RequestEnd();
+        session.Tick();
+        Assert.True(session.IsEnded);
+    }
+
+    [Fact]
+    public void Ends_when_all_game_processes_exit_even_if_crash_means_no_exit_event()
+    {
+        var session = CreateSession();
+        LaunchEmulator(Dosbox074, new PixelRect(1400, 480, 640, 480));
+        Run(session, _time, TimeSpan.FromSeconds(3));
+
+        _processes.Kill(EmulatorPid);
+        _processes.Kill(CmdPid);
+        _windows.Remove(GameWindow);
+        session.Tick();
+        Assert.False(session.IsEnded); // grace period
+
+        Run(session, _time, TimeSpan.FromSeconds(2));
+        Assert.True(session.IsEnded);
+    }
+
+    [Fact]
+    public void Suspended_session_makes_no_window_changes_but_still_detects_exit()
+    {
+        var session = CreateSession();
+        session.Suspended = true;
+        LaunchEmulator(Dosbox074, new PixelRect(1400, 480, 640, 480));
+        Run(session, _time, TimeSpan.FromSeconds(3));
+        Assert.Empty(_windows.Calls);
+
+        session.RequestEnd();
+        session.Tick();
+        Assert.True(session.IsEnded);
+    }
+
+    [Fact]
+    public void Emulator_resizing_itself_is_corrected_a_limited_number_of_times()
+    {
+        _windows.MovesTakeEffect = true;
+        var session = CreateSession();
+        LaunchEmulator(Dosbox074, new PixelRect(1400, 480, 640, 480));
+        Run(session, _time, TimeSpan.FromSeconds(3));
+        Assert.Equal(GameSessionState.Placed, session.State);
+        var movesBefore = _windows.Calls.Count(c => c.StartsWith("SetBounds", StringComparison.Ordinal));
+
+        for (var i = 0; i < 10; i++)
+        {
+            // DOSBox changes video mode and resizes its window.
+            _windows.Update(GameWindow, w => w with { Bounds = new PixelRect(Crt.Bounds.X, Crt.Bounds.Y, 720, 400) });
+            Run(session, _time, TimeSpan.FromSeconds(1));
+        }
+
+        var corrections = _windows.Calls.Count(c => c.StartsWith("SetBounds", StringComparison.Ordinal)) - movesBefore;
+        Assert.Equal(FastOptions.MaxCorrections, corrections);
+    }
+
+    [Fact]
+    public void Window_dragged_to_another_monitor_is_brought_back_when_keep_on_target_is_on()
+    {
+        var session = CreateSession(WindowPresentation.Windowed);
+        LaunchEmulator(Dosbox074, new PixelRect(1400, 480, 640, 480));
+        Run(session, _time, TimeSpan.FromSeconds(3));
+
+        _windows.Update(GameWindow, w => w with { Bounds = new PixelRect(100, 100, 640, 480) });
+        Run(session, _time, TimeSpan.FromSeconds(1));
+
+        var b = _windows.Get(GameWindow).Bounds;
+        Assert.True(Crt.Bounds.Contains(b.Center.X, b.Center.Y));
+    }
+
+    [Fact]
+    public void Keep_on_target_off_leaves_the_window_alone_after_placement()
+    {
+        var session = CreateSession(WindowPresentation.Windowed, FastOptions with { KeepWindowOnTarget = false });
+        LaunchEmulator(Dosbox074, new PixelRect(1400, 480, 640, 480));
+        Run(session, _time, TimeSpan.FromSeconds(3));
+        var calls = _windows.Calls.Count;
+
+        _windows.Update(GameWindow, w => w with { Bounds = new PixelRect(100, 100, 640, 480) });
+        Run(session, _time, TimeSpan.FromSeconds(2));
+
+        Assert.Equal(calls, _windows.Calls.Count);
+    }
+
+    [Fact]
+    public void Recreated_window_is_found_and_placed_again()
+    {
+        var session = CreateSession();
+        LaunchEmulator(Dosbox074, new PixelRect(1400, 480, 640, 480));
+        Run(session, _time, TimeSpan.FromSeconds(3));
+
+        _windows.Remove(GameWindow);
+        Run(session, _time, TimeSpan.FromSeconds(1));
+        Assert.Equal(GameSessionState.WaitingForWindow, session.State);
+
+        _windows.Add(new WindowInfo { Handle = 0x31, ProcessId = EmulatorPid, ClassName = "SDL_app", Bounds = new PixelRect(1400, 480, 640, 480), IsVisible = true });
+        Run(session, _time, TimeSpan.FromSeconds(3));
+
+        Assert.Equal(GameSessionState.Placed, session.State);
+        Assert.Equal(Crt.Bounds, _windows.Get(0x31).Bounds);
+    }
+
+    [Fact]
+    public void Target_monitor_unplugged_mid_placement_gives_up_safely()
+    {
+        _windows.MovesTakeEffect = false;
+        var session = CreateSession();
+        LaunchEmulator(Dosbox074, new PixelRect(1400, 480, 640, 480));
+        Run(session, _time, TimeSpan.FromMilliseconds(600));
+        _monitors.Monitors.RemoveAt(2);
+        Run(session, _time, TimeSpan.FromSeconds(1));
+        Assert.Equal(GameSessionState.GaveUp, session.State);
+    }
+
+    [Fact]
+    public void Move_only_profile_never_goes_fullscreen()
+    {
+        var profiles = new List<EmulatorProfile>
+        {
+            new() { Name = "Plain", ExecutablePatterns = ["plain.exe"], Fullscreen = FullscreenMethod.MoveOnly },
+        };
+        var plan = new RoutePlan { ShouldRoute = true, Target = Crt, Presentation = WindowPresentation.Fullscreen };
+        var session = new GameSession("t", LaunchBoxPid, Start, plan, _windows, _processes, _monitors, profiles, FastOptions, _time, NullLogger.Instance);
+        LaunchEmulator(@"C:\x\plain.exe", new PixelRect(1400, 480, 640, 480));
+
+        Run(session, _time, TimeSpan.FromSeconds(3));
+
+        Assert.Equal(GameSessionState.Placed, session.State);
+        Assert.Equal(640, _windows.Get(GameWindow).Bounds.Width);
+        Assert.DoesNotContain($"RemoveFrame {GameWindow}", _windows.Calls);
+    }
+}

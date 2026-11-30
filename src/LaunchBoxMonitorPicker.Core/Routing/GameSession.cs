@@ -1,0 +1,539 @@
+using LaunchBoxMonitorPicker.Core.Geometry;
+using LaunchBoxMonitorPicker.Core.Monitors;
+using LaunchBoxMonitorPicker.Core.Platform;
+using LaunchBoxMonitorPicker.Core.Settings;
+using LaunchBoxMonitorPicker.Core.Tracking;
+using Microsoft.Extensions.Logging;
+
+namespace LaunchBoxMonitorPicker.Core.Routing;
+
+public enum GameSessionState
+{
+    /// <summary>Waiting for the game's main window to appear.</summary>
+    WaitingForWindow,
+
+    /// <summary>A window was found; its fullscreen state on the wrong monitor is being undone.</summary>
+    LeavingFullscreen,
+
+    /// <summary>A move was requested; waiting to confirm the window arrived.</summary>
+    Moving,
+
+    /// <summary>The emulator's fullscreen hotkey was sent; waiting to confirm it went fullscreen on the target.</summary>
+    AwaitingNativeFullscreen,
+
+    /// <summary>The window is on the target monitor. Watching it until the game exits.</summary>
+    Placed,
+
+    /// <summary>Gave up placing the window (timeout or repeated failure). The game is left where it is.</summary>
+    GaveUp,
+
+    /// <summary>The game exited. Nothing more to do except cleanup by the engine.</summary>
+    Ended,
+}
+
+/// <summary>Tuning values for <see cref="GameSession"/>. Defaults suit real emulators; tests shorten them.</summary>
+public sealed record GameSessionOptions
+{
+    public TimeSpan WindowSearchTimeout { get; init; } = TimeSpan.FromMinutes(3);
+
+    /// <summary>How long a candidate must stay the best candidate before it is moved (skips splash screens).</summary>
+    public TimeSpan WindowStableFor { get; init; } = TimeSpan.FromMilliseconds(400);
+
+    /// <summary>How long to wait for a requested move to take effect before retrying.</summary>
+    public TimeSpan MoveVerifyTimeout { get; init; } = TimeSpan.FromSeconds(2);
+
+    public int MaxMoveAttempts { get; init; } = 3;
+
+    public TimeSpan LeaveFullscreenTimeout { get; init; } = TimeSpan.FromSeconds(2);
+
+    public TimeSpan NativeFullscreenTimeout { get; init; } = TimeSpan.FromSeconds(3);
+
+    /// <summary>How long all game processes must be gone before the session ends on its own.</summary>
+    public TimeSpan ProcessGoneGrace { get; init; } = TimeSpan.FromSeconds(2);
+
+    public bool KeepWindowOnTarget { get; init; } = true;
+
+    /// <summary>Upper bound on corrections while placed, so we never fight an emulator forever.</summary>
+    public int MaxCorrections { get; init; } = 20;
+
+    public TimeSpan CorrectionInterval { get; init; } = TimeSpan.FromMilliseconds(750);
+}
+
+/// <summary>
+/// The launch/exit state machine for one game. Driven by <see cref="Tick"/>, which the engine calls
+/// a few times per second. Every OS interaction goes through Core interfaces, and every wait has a
+/// timeout: if anything fails, the game is left where it opened and the failure is logged.
+/// </summary>
+public sealed class GameSession
+{
+    private readonly RoutePlan _plan;
+    private readonly IWindowService _windows;
+    private readonly IProcessService _processes;
+    private readonly IMonitorService _monitors;
+    private readonly IReadOnlyList<EmulatorProfile> _profiles;
+    private readonly GameSessionOptions _options;
+    private readonly TimeProvider _time;
+    private readonly ILogger _logger;
+    private readonly ProcessTreeTracker _tracker;
+    private readonly DateTimeOffset _createdAt;
+
+    private DateTimeOffset _stateEnteredAt;
+    private nint _candidateHandle;
+    private DateTimeOffset _candidateSince;
+    private WindowCandidate? _game;
+    private PixelRect _expectedBounds;
+    private bool _wantFullscreen;
+    private bool _usingBorderless;
+    private int _moveAttempts;
+    private int _corrections;
+    private DateTimeOffset _lastCorrectionAt;
+    private DateTimeOffset? _processesGoneSince;
+    private bool _endRequested;
+
+    public GameSession(
+        string title,
+        int launchBoxProcessId,
+        DateTimeOffset launchStartedUtc,
+        RoutePlan plan,
+        IWindowService windows,
+        IProcessService processes,
+        IMonitorService monitors,
+        IReadOnlyList<EmulatorProfile> profiles,
+        GameSessionOptions options,
+        TimeProvider time,
+        ILogger logger)
+    {
+        ArgumentNullException.ThrowIfNull(plan);
+        ArgumentNullException.ThrowIfNull(processes);
+        Title = title;
+        LaunchBoxProcessId = launchBoxProcessId;
+        _plan = plan;
+        _windows = windows;
+        _processes = processes;
+        _monitors = monitors;
+        _profiles = profiles;
+        _options = options;
+        _time = time;
+        _logger = logger;
+        _createdAt = time.GetUtcNow();
+        _stateEnteredAt = _createdAt;
+        _tracker = new ProcessTreeTracker(launchBoxProcessId, launchStartedUtc, processes.GetStartTime);
+    }
+
+    public string Title { get; }
+
+    public int LaunchBoxProcessId { get; }
+
+    public GameSessionState State { get; private set; } = GameSessionState.WaitingForWindow;
+
+    public RoutePlan Plan => _plan;
+
+    /// <summary>The window being managed, once found.</summary>
+    public nint GameWindow => _game?.Window.Handle ?? 0;
+
+    public string? EmulatorName => _game?.Profile?.Name;
+
+    /// <summary>When true, the session keeps tracking the game (for exit) but makes no window changes.</summary>
+    public bool Suspended { get; set; }
+
+    public bool IsEnded => State == GameSessionState.Ended;
+
+    /// <summary>Ends the session at the next tick (LaunchBox reported the game exited).</summary>
+    public void RequestEnd() => _endRequested = true;
+
+    /// <summary>Advances the state machine. Never throws for OS failures.</summary>
+    public void Tick()
+    {
+        if (State == GameSessionState.Ended)
+        {
+            return;
+        }
+
+        var now = _time.GetUtcNow();
+        var snapshot = _processes.GetProcesses();
+        _tracker.Update(snapshot);
+
+        if (_endRequested || AllGameProcessesGone(snapshot, now))
+        {
+            Transition(GameSessionState.Ended, _endRequested ? "LaunchBox reported the game exited" : "all game processes exited");
+            return;
+        }
+
+        if (!_tracker.HasSeenGameProcess && now - _createdAt > _options.WindowSearchTimeout)
+        {
+            // Nothing was ever launched that we could see; end so any mode switch is restored.
+            Transition(GameSessionState.Ended, "no game process was ever seen");
+            return;
+        }
+
+        if (Suspended)
+        {
+            return;
+        }
+
+        switch (State)
+        {
+            case GameSessionState.WaitingForWindow:
+                TickWaiting(now);
+                break;
+            case GameSessionState.LeavingFullscreen:
+                TickLeavingFullscreen(now);
+                break;
+            case GameSessionState.Moving:
+                TickMoving(now);
+                break;
+            case GameSessionState.AwaitingNativeFullscreen:
+                TickAwaitingNativeFullscreen(now);
+                break;
+            case GameSessionState.Placed:
+                TickPlaced(now);
+                break;
+            case GameSessionState.GaveUp:
+            case GameSessionState.Ended:
+            default:
+                break;
+        }
+    }
+
+    private bool AllGameProcessesGone(IReadOnlyList<ProcessEntry> snapshot, DateTimeOffset now)
+    {
+        if (!_tracker.HasSeenGameProcess || _tracker.AliveProcesses(snapshot).Count > 0)
+        {
+            _processesGoneSince = null;
+            return false;
+        }
+
+        _processesGoneSince ??= now;
+        return now - _processesGoneSince.Value >= _options.ProcessGoneGrace;
+    }
+
+    private void TickWaiting(DateTimeOffset now)
+    {
+        if (now - _stateEnteredAt > _options.WindowSearchTimeout)
+        {
+            Transition(GameSessionState.GaveUp, $"no game window appeared within {_options.WindowSearchTimeout.TotalSeconds:0}s; leaving the game where it is");
+            return;
+        }
+
+        var candidate = WindowMatcher.SelectMainWindow(
+            _windows.GetTopLevelWindows(), _tracker.TrackedProcessIds, _processes.GetExecutablePath, _profiles);
+        if (candidate is null)
+        {
+            _candidateHandle = 0;
+            return;
+        }
+
+        if (candidate.Window.Handle != _candidateHandle)
+        {
+            _candidateHandle = candidate.Window.Handle;
+            _candidateSince = now;
+            return;
+        }
+
+        if (now - _candidateSince < _options.WindowStableFor)
+        {
+            return;
+        }
+
+        _game = candidate;
+        _logger.LogInformation(
+            "Found game window for {Game}: '{Title}' class {Class} from {Exe} ({Emulator})",
+            Title, candidate.Window.Title, candidate.Window.ClassName, candidate.ExecutablePath, candidate.Profile?.Name ?? "unknown emulator");
+        BeginPlacement(candidate.Window, now);
+    }
+
+    private void BeginPlacement(WindowInfo window, DateTimeOffset now)
+    {
+        var target = CurrentTarget();
+        if (target is null)
+        {
+            Transition(GameSessionState.GaveUp, "the target monitor is no longer attached");
+            return;
+        }
+
+        _wantFullscreen = _plan.Presentation == WindowPresentation.Fullscreen &&
+                          _game?.Profile?.Fullscreen != FullscreenMethod.MoveOnly;
+        _moveAttempts = 0;
+
+        // Already exactly where we want it (e.g. emulator remembered its position)?
+        if (_wantFullscreen && window.Bounds.ApproximatelyEquals(target.Bounds))
+        {
+            Transition(GameSessionState.Placed, "window already fills the game monitor");
+            return;
+        }
+
+        // Fullscreen on some other monitor: leave fullscreen first, using the emulator's own hotkey.
+        var fullscreenOn = MonitorFilledBy(window.Bounds);
+        if (fullscreenOn is not null && !string.Equals(fullscreenOn.DevicePath, target.DevicePath, StringComparison.OrdinalIgnoreCase))
+        {
+            var hotkey = _game?.Profile?.Hotkey ?? FullscreenHotkey.None;
+            if (hotkey != FullscreenHotkey.None && _windows.SendHotkey(window.Handle, hotkey))
+            {
+                Transition(GameSessionState.LeavingFullscreen, $"window is fullscreen on {fullscreenOn.DisplayLabel}; sent {hotkey} to leave fullscreen");
+                return;
+            }
+
+            _logger.LogInformation("Window is fullscreen on another monitor and cannot be toggled; moving it borderless");
+        }
+
+        RequestMove(window, target, now);
+    }
+
+    private void TickLeavingFullscreen(DateTimeOffset now)
+    {
+        var window = RefreshGameWindow();
+        if (window is null)
+        {
+            return;
+        }
+
+        var stillFullscreen = MonitorFilledBy(window.Bounds) is not null;
+        if (stillFullscreen && now - _stateEnteredAt < _options.LeaveFullscreenTimeout)
+        {
+            return;
+        }
+
+        var target = CurrentTarget();
+        if (target is null)
+        {
+            Transition(GameSessionState.GaveUp, "the target monitor is no longer attached");
+            return;
+        }
+
+        RequestMove(window, target, now);
+    }
+
+    private void RequestMove(WindowInfo window, MonitorInfo target, DateTimeOffset now)
+    {
+        _moveAttempts++;
+        if (window.IsMinimized || window.IsMaximized)
+        {
+            _windows.ShowNormal(window.Handle);
+        }
+
+        var method = _game?.Profile?.Fullscreen ?? FullscreenMethod.Borderless;
+        if (_wantFullscreen && (method == FullscreenMethod.Borderless || _usingBorderless))
+        {
+            _usingBorderless = true;
+            _windows.RemoveFrame(window.Handle);
+            _expectedBounds = target.Bounds;
+        }
+        else
+        {
+            // Windowed (or a first step before the native fullscreen hotkey): keep the size, centre it.
+            var size = window.IsMinimized || window.Bounds.IsEmpty
+                ? new PixelRect(0, 0, Math.Min(1024, target.WorkArea.Width), Math.Min(768, target.WorkArea.Height))
+                : window.Bounds;
+            var area = target.WorkArea.IsEmpty ? target.Bounds : target.WorkArea;
+            _expectedBounds = size.CenteredIn(area);
+        }
+
+        if (!_windows.SetBounds(window.Handle, _expectedBounds))
+        {
+            _logger.LogWarning("Move request for {Game} failed (attempt {Attempt})", Title, _moveAttempts);
+        }
+
+        Transition(GameSessionState.Moving, $"moving window to {_expectedBounds} on {target.DisplayLabel} (attempt {_moveAttempts})");
+    }
+
+    private void TickMoving(DateTimeOffset now)
+    {
+        var window = RefreshGameWindow();
+        if (window is null)
+        {
+            return;
+        }
+
+        var target = CurrentTarget();
+        if (target is null)
+        {
+            Transition(GameSessionState.GaveUp, "the target monitor is no longer attached");
+            return;
+        }
+
+        if (IsAtExpected(window, target))
+        {
+            var method = _game?.Profile?.Fullscreen ?? FullscreenMethod.Borderless;
+            if (_wantFullscreen && !_usingBorderless && method == FullscreenMethod.NativeHotkey)
+            {
+                var hotkey = _game?.Profile?.Hotkey ?? FullscreenHotkey.None;
+                if (hotkey != FullscreenHotkey.None && _windows.SendHotkey(window.Handle, hotkey))
+                {
+                    Transition(GameSessionState.AwaitingNativeFullscreen, $"sent {hotkey} for the emulator's own fullscreen");
+                    return;
+                }
+
+                _logger.LogInformation("Could not deliver the fullscreen hotkey; using borderless fullscreen instead");
+                _usingBorderless = true;
+                _moveAttempts = 0;
+                RequestMove(window, target, now);
+                return;
+            }
+
+            Transition(GameSessionState.Placed, $"window placed at {window.Bounds}");
+            return;
+        }
+
+        if (now - _stateEnteredAt < _options.MoveVerifyTimeout)
+        {
+            return;
+        }
+
+        if (_moveAttempts >= _options.MaxMoveAttempts)
+        {
+            Transition(GameSessionState.GaveUp, $"window did not move after {_moveAttempts} attempts; leaving it where it is");
+            return;
+        }
+
+        RequestMove(window, target, now);
+    }
+
+    private void TickAwaitingNativeFullscreen(DateTimeOffset now)
+    {
+        var window = RefreshGameWindow();
+        if (window is null)
+        {
+            return;
+        }
+
+        var target = CurrentTarget();
+        if (target is null)
+        {
+            Transition(GameSessionState.GaveUp, "the target monitor is no longer attached");
+            return;
+        }
+
+        if (window.Bounds.ApproximatelyEquals(target.Bounds))
+        {
+            Transition(GameSessionState.Placed, "emulator is fullscreen on the game monitor");
+            return;
+        }
+
+        var filled = MonitorFilledBy(window.Bounds);
+        if (filled is not null)
+        {
+            // The emulator went fullscreen on the wrong monitor (an SDL 1.2 build behind an SDL 2 rule).
+            // Toggle back and use borderless instead.
+            _logger.LogInformation("Emulator went fullscreen on {Monitor} instead of the game monitor; switching to borderless", filled.DisplayLabel);
+            _windows.SendHotkey(window.Handle, _game?.Profile?.Hotkey ?? FullscreenHotkey.None);
+            _usingBorderless = true;
+            _moveAttempts = 0;
+            Transition(GameSessionState.LeavingFullscreen, "undoing fullscreen on the wrong monitor");
+            return;
+        }
+
+        if (now - _stateEnteredAt >= _options.NativeFullscreenTimeout)
+        {
+            _logger.LogInformation("Emulator did not go fullscreen after the hotkey; using borderless fullscreen");
+            _usingBorderless = true;
+            _moveAttempts = 0;
+            RequestMove(window, target, now);
+        }
+    }
+
+    private void TickPlaced(DateTimeOffset now)
+    {
+        if (!_options.KeepWindowOnTarget || now - _lastCorrectionAt < _options.CorrectionInterval)
+        {
+            return;
+        }
+
+        var window = _game is null ? null : _windows.GetWindow(_game.Window.Handle);
+        if (window is null || !window.IsVisible)
+        {
+            // Some emulators recreate their window (renderer or video-mode change). Look for it again.
+            _game = null;
+            _candidateHandle = 0;
+            _usingBorderless = false;
+            Transition(GameSessionState.WaitingForWindow, "game window closed; watching for a new one");
+            return;
+        }
+
+        if (window.IsMinimized)
+        {
+            return;
+        }
+
+        var target = CurrentTarget();
+        if (target is null)
+        {
+            return;
+        }
+
+        var wrongMonitor = !target.Bounds.Contains(window.Bounds.Center.X, window.Bounds.Center.Y);
+        var lostBorderlessSize = _usingBorderless && !window.Bounds.ApproximatelyEquals(target.Bounds);
+        if (!wrongMonitor && !lostBorderlessSize)
+        {
+            return;
+        }
+
+        _lastCorrectionAt = now;
+        if (_corrections >= _options.MaxCorrections)
+        {
+            return;
+        }
+
+        _corrections++;
+        _logger.LogInformation(
+            "Game window drifted ({Reason}); correcting ({Count}/{Max})",
+            wrongMonitor ? "left the game monitor" : "was resized by the emulator", _corrections, _options.MaxCorrections);
+
+        if (_usingBorderless)
+        {
+            _windows.RemoveFrame(window.Handle);
+            _expectedBounds = target.Bounds;
+        }
+        else
+        {
+            _expectedBounds = window.Bounds.CenteredIn(target.WorkArea.IsEmpty ? target.Bounds : target.WorkArea);
+        }
+
+        _windows.SetBounds(window.Handle, _expectedBounds);
+    }
+
+    private WindowInfo? RefreshGameWindow()
+    {
+        var window = _game is null ? null : _windows.GetWindow(_game.Window.Handle);
+        if (window is null)
+        {
+            _game = null;
+            _candidateHandle = 0;
+            Transition(GameSessionState.WaitingForWindow, "game window disappeared while placing; watching for a new one");
+        }
+
+        return window;
+    }
+
+    private bool IsAtExpected(WindowInfo window, MonitorInfo target)
+    {
+        if (window.Bounds.ApproximatelyEquals(_expectedBounds, tolerance: 4))
+        {
+            return true;
+        }
+
+        // Windowed: emulators may adjust their own size slightly; being on the right monitor is what matters.
+        return !_usingBorderless && target.Bounds.Contains(window.Bounds.Center.X, window.Bounds.Center.Y);
+    }
+
+    private MonitorInfo? CurrentTarget()
+    {
+        if (_plan.Target is null)
+        {
+            return null;
+        }
+
+        // Re-read: a display-mode switch changes the monitor's bounds.
+        return _monitors.GetMonitors().FirstOrDefault(m =>
+            string.Equals(m.DevicePath, _plan.Target.DevicePath, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private MonitorInfo? MonitorFilledBy(PixelRect bounds) =>
+        _monitors.GetMonitors().FirstOrDefault(m => bounds.ApproximatelyEquals(m.Bounds));
+
+    private void Transition(GameSessionState next, string reason)
+    {
+        _logger.LogInformation("[{Game}] {From} -> {To}: {Reason}", Title, State, next, reason);
+        State = next;
+        _stateEnteredAt = _time.GetUtcNow();
+    }
+}

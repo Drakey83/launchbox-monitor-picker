@@ -1,0 +1,21 @@
+<Project>
+  <PropertyGroup>
+    <!-- Single source of truth for the product version (SemVer). Release tags are vMAJOR.MINOR.PATCH. -->
+    <VersionPrefix>1.0.0</VersionPrefix>
+    <Authors>LaunchBox Monitor Picker contributors</Authors>
+    <Product>LaunchBox Monitor Picker</Product>
+    <Copyright>Copyright (c) 2026 LaunchBox Monitor Picker contributors</Copyright>
+
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <Deterministic>true</Deterministic>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+</Project>

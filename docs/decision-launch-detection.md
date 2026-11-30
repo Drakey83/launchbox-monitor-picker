@@ -1,0 +1,177 @@
+# Decision record: how game launches are detected and routed
+
+Status: **Accepted** (2026-11-29)
+
+## Context
+
+LaunchBox Monitor Picker has to notice when LaunchBox launches a game, find the
+emulator window that game opens, and move it to the user's game monitor. It then
+has to notice when the game exits and undo whatever it changed. It must work for
+eXoDOS and every other eXo collection, and for anything else LaunchBox can launch.
+
+### What was checked before choosing
+
+**LaunchBox plugin API.** I read the API from `Unbroken.LaunchBox.Plugins.dll`
+14.1.0.5 (the copy that ships with eXoDOS) by reflection, and checked it against
+the docs at pluginapi.launchbox-app.com.
+
+- `IGameLaunchingPlugin` has three methods:
+  - `OnBeforeGameLaunching(IGame game, IAdditionalApplication app, IEmulator emulator)`
+  - `OnAfterGameLaunched(IGame game, IAdditionalApplication app, IEmulator emulator)`
+  - `OnGameExited()`
+- `IGame` exposes `Id`, `Title`, `Platform`, `ApplicationPath` and `EmulatorId`.
+- `ISystemEventsPlugin.OnEventRaised(string)` raises `GameStarting` and
+  `GameExited`. These carry no game details.
+- **The API does not expose the launched process, its PID or its window handle.**
+  A plugin learns *that* a game launched and *which* game it is. It does not
+  learn *which window* belongs to that game.
+
+**.NET version.** LaunchBox 14.1 runs on .NET 10. `LaunchBox.runtimeconfig.json`
+declares `"tfm": "net10.0"`, and `Unbroken.LaunchBox.Plugins.dll` targets
+`.NETCoreApp,Version=v10.0`. The eXo collections' own `eXoPlugin.dll` targets
+.NET 6 and loads fine, so LaunchBox loads plugins built for older .NET runtimes.
+See "Plugin target framework" below for what this project targets and why.
+
+**How eXo launches games.** In every eXo collection (eXoDOS, eXoWin3x, eXoWin9x,
+eXoScummVM, eXoDREAMM), each game's `ApplicationPath` is a per-game `.bat` file.
+`<Emulator>` and `UseDosBox` are empty or false, and `Emulators.xml` is empty.
+The `.bat` file:
+
+1. runs `util\setconsole.exe /minimize`, which minimizes its own console window,
+2. calls `util\launch.bat` (or `9xlaunch*.bat`, etc.),
+3. which picks a DOSBox build per game (`DOSBox.exe` 0.74, `ece4*`, `staging0.8x`,
+   `x`/`x2` (DOSBox-X), `tc_dosbox`, ...) or ScummVM, 86Box, PCBox or DREAMM,
+4. and finally starts it, for example
+   `".\emulators\dosbox\%dosbox%" -conf "%var%\dosbox.conf" -conf ".\emulators\dosbox\options.conf"`.
+
+Fullscreen and windowed are set globally by eXo's setup, which rewrites
+`options.conf` (`fullscreen=true|false`). A user's per-game `dosbox.conf` can
+override that.
+
+Consequences:
+
+- The emulator is a **grandchild or later** of LaunchBox
+  (LaunchBox → cmd.exe → cmd.exe → dosbox.exe). It is never a direct child.
+- Some games show a console prompt first (install, language or option menus)
+  before the emulator window opens.
+- One machine can hold **several LaunchBox installs**, one per eXo collection.
+  This machine has five, under `E:\eXoDOS\*`.
+
+**How each emulator family handles monitors and fullscreen.**
+
+| Family | Fullscreen behaviour relevant to monitors |
+|---|---|
+| DOSBox 0.74 / ECE / most forks (SDL 1.2) | `fullscreen=true` always uses the **primary** monitor. SDL 1.2 has no display-selection option on Windows. Alt+Enter toggles. |
+| DOSBox Staging (SDL 2) | Fullscreen goes to the display the window is on. Alt+Enter toggles. |
+| DOSBox-X (SDL 2 builds) | Same as Staging. Alt+Enter toggles. |
+| ScummVM (SDL 2) | Goes fullscreen on the display the window is on. Alt+Enter toggles. |
+| RetroArch | `video_monitor_index` selects the monitor (0 = automatic). The fullscreen toggle hotkey defaults to F. |
+| MAME | `-screen` selects the monitor. Alt+Enter toggles windowed mode. |
+| 86Box / PCBox (Qt) | Fullscreen goes to the monitor the main window is on. The toggle is Ctrl+Alt+PgUp. |
+| DREAMM | Goes fullscreen on the display the window is on. Alt+Enter toggles. |
+
+The only way to reliably pick a display through the emulator's own settings is
+to edit eXo's per-game `.bat` or `.conf` files, or eXo's global `options.conf`.
+eXo owns those files and rewrites them on update. Editing them would be invasive
+and would not survive updates. SDL 1.2 builds have no such setting at all.
+
+## Options considered
+
+### (a) LaunchBox plugin only (`IGameLaunchingPlugin`)
+
+- ✅ Exact launch and exit timing, plus game ID, platform and title, which
+  per-game and per-platform overrides need.
+- ❌ Cannot identify the emulator window. The API gives no PID or handle, and
+  the emulator is a grandchild started through batch files.
+- ❌ Doing the window search inside LaunchBox's process risks delaying or
+  freezing LaunchBox, and any bug crashes LaunchBox itself.
+- ❌ Cannot start LaunchBox on the frontend monitor, because the plugin only
+  exists once LaunchBox is already running.
+
+### (b) Standalone watcher only
+
+- ✅ Can see processes and windows, move them, and start LaunchBox.
+- ✅ Survives LaunchBox updates because it uses no LaunchBox API.
+- ❌ Has to guess which game launched. It would read the `.bat` path off a cmd.exe
+  command line and map it back to a game, which is fragile. Per-game overrides
+  would be unreliable.
+- ❌ Has to guess when a launch starts. Every child process of LaunchBox looks
+  like a launch, including updaters, the media scraper and DOSBox setup tools.
+  Exit detection has the same problem.
+
+### (c) Thin plugin plus helper process ← chosen
+
+- The plugin does nothing but send a small JSON message over a local named pipe
+  on `OnBeforeGameLaunching`, `OnAfterGameLaunched` and `OnGameExited`. The
+  message holds the event, game ID, title, platform, application path, emulator
+  title, LaunchBox PID and LaunchBox folder. Sending is fire-and-forget on a
+  thread-pool thread with a 250 ms connect timeout, and every exception is
+  swallowed. **The plugin cannot block or delay a launch.** If the helper is not
+  running, the game launches normally.
+- The helper (the tray app) does all the real work out of process:
+  - It tracks the process tree under that LaunchBox PID from the moment of the
+    launch, and keeps tracking through cmd.exe hops even after a parent exits.
+  - It waits for the emulator's main window, retrying until a timeout. It skips
+    consoles, dialogs (`#32770`), tool windows, owned windows and tiny windows,
+    and prefers known emulator executables and window classes.
+  - It moves that window with `SetWindowPos(SWP_ASYNCWINDOWPOS)`, so a hung
+    emulator can never block the helper. Each move is verified and retried a
+    limited number of times.
+  - It applies fullscreen using the emulator's own toggle where that toggle
+    follows the window to its current monitor (the SDL 2 family). Otherwise it
+    uses borderless fullscreen, sizing the window to fill the game monitor.
+  - On exit it restores any display mode it changed. Mode changes are dynamic
+    (not written to the registry) and journaled to disk, so they are restored
+    even if the game or the helper crashes.
+- ✅ Has both halves of the information: *which game* from the plugin, *which
+  window* from the helper.
+- ✅ Survives LaunchBox updates. The plugin uses only `IGameLaunchingPlugin` and
+  three `IGame` / `IEmulator` string properties, which have been stable since
+  LaunchBox 7, and it builds against a minimal reference stub (see below).
+- ✅ Nothing heavy runs inside LaunchBox.
+- ❌ Users have to install the plugin. The app does this for them: it detects
+  every LaunchBox install and copies the plugin into each one's `Plugins` folder
+  from the wizard or settings.
+
+## Decision
+
+**Option (c): a thin LaunchBox plugin plus the helper tray app.**
+
+The plugin API cannot identify the emulator window, so a plugin-only design is
+ruled out. A watcher-only design cannot reliably tell which game launched or
+when, so per-game overrides and correct exit handling would be guesswork. The
+record above shows both halves are needed, which is the case where the brief
+allows building both.
+
+### Plugin target framework
+
+- LaunchBox 14.1 itself targets **.NET 10**.
+- This repository builds with the **.NET 8 SDK (LTS)**. That is the toolchain on
+  the development machine and the floor the brief sets. The plugin therefore
+  targets `net8.0-windows`.
+- That is safe:
+  - .NET runs assemblies built for an older runtime inside a newer one. eXo's own
+    plugin targets .NET 6 and loads in the same LaunchBox.
+  - The plugin references only `System.*` and the LaunchBox plugin interfaces.
+- To compile without redistributing LaunchBox's proprietary DLL, the plugin
+  references a small stub assembly named `Unbroken.LaunchBox.Plugins` (under
+  `stubs/`). The stub declares only the interface members the plugin uses.
+  - The real assembly is not strong-named (`PublicKeyToken=null`), so at runtime
+    LaunchBox's own copy satisfies the reference.
+  - The stub is never copied next to the plugin.
+  - A test (`StubCompatibilityTests`) checks the stub against the real DLL
+    whenever a LaunchBox install is present.
+- Moving everything to `net10.0` is a one-line change in each project file once
+  the .NET 10 SDK is installed. It is recorded in `known-limitations.md`.
+
+### Consequences
+
+- An IPC contract (`LaunchEventMessage`) is shared between the plugin and Core.
+  The plugin compiles the same source file in as a linked file, so no extra DLLs
+  load into LaunchBox.
+- The pipe is created with `PipeOptions.CurrentUserOnly`, so other users on the
+  machine cannot connect. Nothing goes over the network.
+- Exit detection has two sources. One is the plugin's `OnGameExited`. The other
+  is the helper seeing every tracked process gone, which matters because eXo's
+  batch files can outlive the emulator, or the other way round. Restore runs on
+  whichever comes first, and only once.

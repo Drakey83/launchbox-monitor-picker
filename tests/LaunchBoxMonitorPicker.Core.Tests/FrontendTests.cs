@@ -1,0 +1,346 @@
+using LaunchBoxMonitorPicker.Core.Frontend;
+using LaunchBoxMonitorPicker.Core.Geometry;
+using LaunchBoxMonitorPicker.Core.Monitors;
+using LaunchBoxMonitorPicker.Core.Platform;
+using LaunchBoxMonitorPicker.Core.Settings;
+using LaunchBoxMonitorPicker.Core.Tests.Fakes;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
+
+namespace LaunchBoxMonitorPicker.Core.Tests;
+
+public sealed class LaunchBoxLocatorTests : IDisposable
+{
+    private readonly TempDir _dir = new();
+
+    public void Dispose() => _dir.Dispose();
+
+    private sealed class ListSource(params string[] items) : ILaunchBoxCandidateSource
+    {
+        public string Name => "test";
+
+        public IEnumerable<string> GetCandidates() => items;
+    }
+
+    private sealed class ThrowingSource : ILaunchBoxCandidateSource
+    {
+        public string Name => "throws";
+
+        public IEnumerable<string> GetCandidates() => throw new UnauthorizedAccessException();
+    }
+
+    [Fact]
+    public void Resolves_folder_exe_and_core_subfolder_to_the_same_install()
+    {
+        _dir.CreateFile(@"LB\LaunchBox.exe");
+        _dir.CreateFile(@"LB\Core\LaunchBox.exe");
+        var expected = _dir.Combine("LB");
+
+        Assert.Equal(expected, LaunchBoxLocator.TryResolve(expected)!.Directory);
+        Assert.Equal(expected, LaunchBoxLocator.TryResolve(_dir.Combine("LB", "LaunchBox.exe"))!.Directory);
+        Assert.Equal(expected, LaunchBoxLocator.TryResolve(_dir.Combine("LB", "Core"))!.Directory);
+        Assert.Equal(expected, LaunchBoxLocator.TryResolve("\"" + expected + "\\\"")!.Directory);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData(@"Z:\definitely\not\here")]
+    [InlineData("<>|")]
+    public void Invalid_candidates_resolve_to_null(string? candidate) => Assert.Null(LaunchBoxLocator.TryResolve(candidate));
+
+    [Fact]
+    public void Discover_deduplicates_and_survives_failing_sources()
+    {
+        _dir.CreateFile(@"A\LaunchBox.exe");
+        _dir.CreateFile(@"B\LaunchBox.exe");
+        var locator = new LaunchBoxLocator(
+        [
+            new ThrowingSource(),
+            new ListSource(_dir.Combine("A"), _dir.Combine("A", "LaunchBox.exe"), _dir.Combine("nope")),
+            new ListSource(_dir.Combine("B")),
+        ]);
+
+        var installs = locator.Discover();
+
+        Assert.Equal(2, installs.Count);
+        Assert.Equal("A", installs[0].DisplayName);
+    }
+
+    [Fact]
+    public void Common_paths_source_finds_every_exo_collection()
+    {
+        foreach (var collection in new[] { "eXoDOS", "eXoWin3x", "eXoWin9x", "eXoScummVM" })
+        {
+            _dir.CreateFile($@"eXoDOS\{collection}\LaunchBox.exe");
+        }
+
+        _dir.CreateFile(@"LaunchBox\LaunchBox.exe");
+        var source = new CommonPathsCandidateSource([_dir.Path], userProfile: string.Empty);
+
+        var installs = new LaunchBoxLocator([source]).Discover();
+
+        Assert.Equal(5, installs.Count);
+        Assert.Contains(installs, i => i.DisplayName == "eXoWin9x");
+    }
+
+    [Fact]
+    public void Install_paths_are_derived_from_directory()
+    {
+        var install = new LaunchBoxInstall(@"E:\eXoDOS\eXoDOS");
+        Assert.Equal(@"E:\eXoDOS\eXoDOS\LaunchBox.exe", install.LaunchBoxExe);
+        Assert.Equal(@"E:\eXoDOS\eXoDOS\Plugins", install.PluginsDirectory);
+        Assert.Equal("eXoDOS", install.DisplayName);
+        Assert.Contains("eXoDOS", install.ToString(), StringComparison.Ordinal);
+    }
+}
+
+public sealed class PluginInstallerTests : IDisposable
+{
+    private readonly TempDir _dir = new();
+
+    public void Dispose() => _dir.Dispose();
+
+    private (PluginInstaller Installer, LaunchBoxInstall Install) Setup(bool withSource = true)
+    {
+        if (withSource)
+        {
+            _dir.CreateFile(@"app\plugin\" + PluginInstaller.PluginFileName, "v1");
+        }
+
+        _dir.CreateFile(@"lb\LaunchBox.exe");
+        return (new PluginInstaller(_dir.Combine("app", "plugin"), NullLogger<PluginInstaller>.Instance), new LaunchBoxInstall(_dir.Combine("lb")));
+    }
+
+    [Fact]
+    public void Install_copies_into_plugins_subfolder_and_is_idempotent()
+    {
+        var (installer, install) = Setup();
+        Assert.False(installer.IsInstalled(install));
+
+        Assert.Equal(PluginInstallResult.Installed, installer.Install(install));
+        Assert.True(installer.IsInstalled(install));
+        Assert.True(installer.IsUpToDate(install));
+        Assert.Equal(PluginInstallResult.AlreadyUpToDate, installer.Install(install));
+        Assert.True(File.Exists(_dir.Combine("lb", "Plugins", "LaunchBoxMonitorPicker", PluginInstaller.PluginFileName)));
+    }
+
+    [Fact]
+    public void Changed_source_is_reinstalled()
+    {
+        var (installer, install) = Setup();
+        installer.Install(install);
+        File.WriteAllText(installer.SourcePluginPath, "v2");
+        Assert.False(installer.IsUpToDate(install));
+        Assert.Equal(PluginInstallResult.Installed, installer.Install(install));
+    }
+
+    [Fact]
+    public void Missing_source_is_reported()
+    {
+        var (installer, install) = Setup(withSource: false);
+        Assert.Equal(PluginInstallResult.SourceMissing, installer.Install(install));
+    }
+
+    [Fact]
+    public void Locked_plugin_reports_in_use()
+    {
+        var (installer, install) = Setup();
+        installer.Install(install);
+        File.WriteAllText(installer.SourcePluginPath, "v2");
+        using (File.Open(PluginInstaller.InstalledPluginPath(install), FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            Assert.Equal(PluginInstallResult.InUse, installer.Install(install));
+        }
+    }
+
+    [Fact]
+    public void Uninstall_removes_the_plugin_folder()
+    {
+        var (installer, install) = Setup();
+        installer.Install(install);
+        installer.Uninstall(install);
+        Assert.False(installer.IsInstalled(install));
+        Assert.Equal(PluginInstallResult.Installed, installer.Uninstall(install));
+    }
+}
+
+public sealed class FrontendTests : IDisposable
+{
+    private static readonly DateTimeOffset Start = new(2026, 11, 29, 20, 0, 0, TimeSpan.Zero);
+
+    private readonly TempDir _dir = new();
+    private readonly FakeTimeProvider _time = new(Start);
+    private readonly FakeMonitorService _monitors = new() { Monitors = TestMonitors.FiveMonitorSetup() };
+    private readonly FakeProcessService _processes = new();
+    private readonly FakeWindowService _windows = new();
+    private readonly LaunchBoxInstall _install;
+
+    public FrontendTests()
+    {
+        _dir.CreateFile(@"LB\LaunchBox.exe");
+        _dir.CreateFile(@"LB\BigBox.exe");
+        _install = new LaunchBoxInstall(_dir.Combine("LB"));
+    }
+
+    public void Dispose() => _dir.Dispose();
+
+    private MonitorInfo Cintiq => _monitors.Monitors[1];
+
+    private void LaunchBoxRunning(PixelRect bounds, bool maximized = false, string exe = "LaunchBox.exe")
+    {
+        _processes.Add(500, 1, Path.Combine(_install.Directory, "Core", exe), Start);
+        _windows.Add(new WindowInfo { Handle = 0x50, ProcessId = 500, ClassName = "HwndWrapper", Title = "LaunchBox", Bounds = bounds, IsVisible = true, IsMaximized = maximized });
+    }
+
+    private FrontendPlacer Placer(MonitorInfo target) =>
+        new(_install, target, _windows, _processes, _monitors, _time, NullLogger.Instance, TimeSpan.FromSeconds(10), TimeSpan.FromMilliseconds(300));
+
+    private void Run(FrontendPlacer placer)
+    {
+        for (var i = 0; i < 200 && !placer.IsFinished; i++)
+        {
+            placer.Tick();
+            _time.Advance(TimeSpan.FromMilliseconds(100));
+        }
+    }
+
+    [Fact]
+    public void Moves_launchbox_window_onto_frontend_monitor()
+    {
+        LaunchBoxRunning(new PixelRect(100, 100, 1280, 800));
+        var placer = Placer(Cintiq);
+        Run(placer);
+        Assert.Equal(FrontendPlacementState.Done, placer.State);
+        var b = _windows.Get(0x50).Bounds;
+        Assert.True(Cintiq.Bounds.Contains(b.Center.X, b.Center.Y));
+    }
+
+    [Fact]
+    public void Maximized_launchbox_is_restored_moved_and_maximized_again()
+    {
+        LaunchBoxRunning(new PixelRect(0, 0, 3440, 1400), maximized: true);
+        var placer = Placer(Cintiq);
+        Run(placer);
+        Assert.Equal(FrontendPlacementState.Done, placer.State);
+        Assert.Contains("ShowNormal 80", _windows.Calls);
+        Assert.Equal("Maximize 80", _windows.Calls[^1]);
+    }
+
+    [Fact]
+    public void Big_box_filling_a_monitor_is_moved_to_fill_the_target()
+    {
+        LaunchBoxRunning(_monitors.Monitors[0].Bounds, exe: "BigBox.exe");
+        var placer = Placer(Cintiq);
+        Run(placer);
+        Assert.Equal(Cintiq.Bounds, _windows.Get(0x50).Bounds);
+    }
+
+    [Fact]
+    public void Already_on_frontend_monitor_means_no_move()
+    {
+        LaunchBoxRunning(new PixelRect(3500, 100, 1280, 800));
+        var placer = Placer(Cintiq);
+        Run(placer);
+        Assert.Equal(FrontendPlacementState.Done, placer.State);
+        Assert.Empty(_windows.Calls);
+    }
+
+    [Fact]
+    public void Ignores_launchbox_from_another_install_and_small_splash_windows()
+    {
+        _processes.Add(600, 1, @"Z:\OtherLB\Core\LaunchBox.exe", Start);
+        _windows.Add(new WindowInfo { Handle = 0x60, ProcessId = 600, ClassName = "HwndWrapper", Bounds = new PixelRect(0, 0, 1280, 800), IsVisible = true });
+        _processes.Add(500, 1, Path.Combine(_install.Directory, "Core", "LaunchBox.exe"), Start);
+        _windows.Add(new WindowInfo { Handle = 0x51, ProcessId = 500, ClassName = "HwndWrapper", Bounds = new PixelRect(0, 0, 400, 250), IsVisible = true });
+
+        var placer = Placer(Cintiq);
+        Run(placer);
+
+        Assert.Equal(FrontendPlacementState.GaveUp, placer.State);
+        Assert.Empty(_windows.Calls);
+    }
+
+    [Fact]
+    public void Stuck_window_gives_up_after_three_attempts()
+    {
+        _windows.MovesTakeEffect = false;
+        LaunchBoxRunning(new PixelRect(100, 100, 1280, 800));
+        var placer = Placer(Cintiq);
+        Run(placer);
+        Assert.Equal(FrontendPlacementState.GaveUp, placer.State);
+        Assert.Equal(3, _windows.Calls.Count(c => c.StartsWith("SetBounds", StringComparison.Ordinal)));
+    }
+
+    [Fact]
+    public void Missing_target_monitor_gives_up()
+    {
+        LaunchBoxRunning(new PixelRect(100, 100, 1280, 800));
+        var placer = Placer(TestMonitors.Make("ZZZ9999", 0, 0, 800, 600));
+        Run(placer);
+        Assert.Equal(FrontendPlacementState.GaveUp, placer.State);
+    }
+
+    [Fact]
+    public async Task Launcher_starts_launchbox_when_not_running_and_places_it()
+    {
+        var launcher = new FakeProcessLauncher
+        {
+            OnStart = _ =>
+            {
+                LaunchBoxRunning(new PixelRect(100, 100, 1280, 800));
+                return 500;
+            },
+        };
+        var frontend = new FrontendLauncher(launcher, _windows, _processes, _monitors, new FakeNotifications(), _time, NullLogger<FrontendLauncher>.Instance);
+        var settings = new AppSettings { LaunchBoxPath = _install.LaunchBoxExe, FrontendMonitor = MonitorRef.From(Cintiq) };
+
+        var task = frontend.LaunchAsync(settings);
+        for (var i = 0; i < 100 && !task.IsCompleted; i++)
+        {
+            _time.Advance(TimeSpan.FromMilliseconds(250));
+            await Task.Yield();
+        }
+
+        Assert.Equal(FrontendLaunchResult.Placed, await task.WaitAsync(TimeSpan.FromSeconds(10)));
+        Assert.Equal([_install.LaunchBoxExe], launcher.Started);
+    }
+
+    [Fact]
+    public async Task Launcher_uses_big_box_when_configured()
+    {
+        var launcher = new FakeProcessLauncher { OnStart = _ => null };
+        var notes = new FakeNotifications();
+        var frontend = new FrontendLauncher(launcher, _windows, _processes, _monitors, notes, _time, NullLogger<FrontendLauncher>.Instance);
+        var result = await frontend.LaunchAsync(new AppSettings { LaunchBoxPath = _install.Directory, UseBigBox = true });
+        Assert.Equal(FrontendLaunchResult.StartFailed, result);
+        Assert.Equal([_install.BigBoxExe], launcher.Started);
+        Assert.Single(notes.Shown);
+    }
+
+    [Fact]
+    public async Task Launcher_reports_missing_launchbox()
+    {
+        var notes = new FakeNotifications();
+        var frontend = new FrontendLauncher(new FakeProcessLauncher(), _windows, _processes, _monitors, notes, _time, NullLogger<FrontendLauncher>.Instance);
+        Assert.Equal(FrontendLaunchResult.NotConfigured, await frontend.LaunchAsync(new AppSettings()));
+        Assert.Single(notes.Shown);
+    }
+
+    [Fact]
+    public async Task Launcher_does_not_start_a_second_copy()
+    {
+        LaunchBoxRunning(new PixelRect(3500, 100, 1280, 800));
+        var launcher = new FakeProcessLauncher();
+        var frontend = new FrontendLauncher(launcher, _windows, _processes, _monitors, new FakeNotifications(), _time, NullLogger<FrontendLauncher>.Instance);
+        var task = frontend.LaunchAsync(new AppSettings { LaunchBoxPath = _install.Directory, FrontendMonitor = MonitorRef.From(Cintiq) });
+        for (var i = 0; i < 100 && !task.IsCompleted; i++)
+        {
+            _time.Advance(TimeSpan.FromMilliseconds(250));
+            await Task.Yield();
+        }
+
+        Assert.Equal(FrontendLaunchResult.Placed, await task.WaitAsync(TimeSpan.FromSeconds(10)));
+        Assert.Empty(launcher.Started);
+    }
+}
