@@ -1,0 +1,197 @@
+<Window x:Class="LaunchBoxMonitorPicker.App.Views.SettingsWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:views="clr-namespace:LaunchBoxMonitorPicker.App.Views"
+        Title="LaunchBox Monitor Picker - Settings" Width="820" Height="760" MinWidth="680" MinHeight="520"
+        WindowStartupLocation="CenterScreen" Icon="/Assets/app.ico">
+  <DockPanel>
+    <Border DockPanel.Dock="Bottom" Padding="16,10" Background="{StaticResource CardBrush}" BorderBrush="{StaticResource CardBorderBrush}" BorderThickness="0,1,0,0">
+      <DockPanel>
+        <TextBlock x:Name="StatusText" VerticalAlignment="Center" Style="{StaticResource Hint}" />
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+          <Button Content="Cancel" IsCancel="True" Margin="0,0,8,0" Click="OnCancel" />
+          <Button Content="Save" IsDefault="True" Style="{StaticResource PrimaryButton}" Click="OnSave" />
+        </StackPanel>
+      </DockPanel>
+    </Border>
+
+    <TabControl Margin="8">
+      <!-- General -->
+      <TabItem Header="General">
+        <ScrollViewer VerticalScrollBarVisibility="Auto">
+          <StackPanel Margin="16">
+            <TextBlock Text="Routing" Style="{StaticResource Subheading}" />
+            <StackPanel Orientation="Horizontal" Margin="0,4">
+              <TextBlock Text="Games open:" VerticalAlignment="Center" Width="190" />
+              <ComboBox x:Name="DefaultPresentation" Width="200" />
+            </StackPanel>
+            <CheckBox x:Name="MakePrimary" Content="Open games directly on the game monitor (it becomes the primary display while a game runs)" />
+            <TextBlock Style="{StaticResource Hint}" Margin="20,0,0,6" Text="Recommended. Emulators start on the primary display, so this makes games open on the game monitor instead of appearing on the main screen first. Your normal layout comes back when the game exits." />
+            <CheckBox x:Name="KeepOnMonitor" Content="Move the game back if it leaves the game monitor or is resized by the emulator" />
+            <StackPanel Orientation="Horizontal" Margin="0,4">
+              <TextBlock Text="Wait for the game window up to:" VerticalAlignment="Center" Width="190" />
+              <TextBox x:Name="SearchTimeout" Width="60" />
+              <TextBlock Text=" seconds" VerticalAlignment="Center" />
+            </StackPanel>
+            <TextBlock Style="{StaticResource Hint}" Text="eXo games may show a menu in a console window before the emulator opens; the wait covers that." />
+
+            <TextBlock Text="Startup" Style="{StaticResource Subheading}" />
+            <CheckBox x:Name="StartWithWindows" Content="Start LaunchBox Monitor Picker when Windows starts" />
+            <CheckBox x:Name="StartFrontend" Content="Start LaunchBox when LaunchBox Monitor Picker starts (not when started with Windows)" />
+
+            <TextBlock Text="Logging" Style="{StaticResource Subheading}" />
+            <CheckBox x:Name="DebugLogging" Content="Detailed (debug) logging" />
+            <StackPanel Orientation="Horizontal" Margin="0,4">
+              <Button Content="Open log folder" Click="OnOpenLogs" />
+              <TextBlock x:Name="LogPathText" Margin="10,0,0,0" VerticalAlignment="Center" Style="{StaticResource Hint}" />
+            </StackPanel>
+            <TextBlock Style="{StaticResource Hint}" Margin="0,4,0,0" Text="Attach the newest log file when reporting a problem. Logs stay on this computer; the app makes no network connections." />
+          </StackPanel>
+        </ScrollViewer>
+      </TabItem>
+
+      <!-- Monitors -->
+      <TabItem Header="Monitors">
+        <ScrollViewer VerticalScrollBarVisibility="Auto">
+          <StackPanel Margin="16">
+            <DockPanel>
+              <Button DockPanel.Dock="Right" Content="Detect again" Click="OnRefreshMonitors" />
+              <TextBlock Text="Frontend and game monitors" Style="{StaticResource Subheading}" Margin="0" />
+            </DockPanel>
+            <views:MonitorPickerView x:Name="Picker" Margin="0,8,0,0" />
+
+            <TextBlock Text="Game monitor resolution (optional)" Style="{StaticResource Subheading}" />
+            <TextBlock Style="{StaticResource Hint}" Text="Switch the game monitor to another mode while a game runs, for example 640x480 at 60 Hz on a CRT. Off by default. The previous mode is restored when the game exits, even if it crashes." />
+            <CheckBox x:Name="ModeSwitchEnabled" Content="Switch the game monitor to this mode while a game runs:" Margin="0,8,0,0" />
+            <ComboBox x:Name="ModeCombo" Width="240" HorizontalAlignment="Left" Margin="20,4,0,0" />
+          </StackPanel>
+        </ScrollViewer>
+      </TabItem>
+
+      <!-- LaunchBox -->
+      <TabItem Header="LaunchBox">
+        <ScrollViewer VerticalScrollBarVisibility="Auto">
+          <StackPanel Margin="16">
+            <TextBlock Text="LaunchBox to start" Style="{StaticResource Subheading}" />
+            <DockPanel>
+              <Button DockPanel.Dock="Right" Content="Browse..." Margin="8,0,0,0" Click="OnBrowse" />
+              <TextBox x:Name="LaunchBoxPath" />
+            </DockPanel>
+            <CheckBox x:Name="UseBigBox" Content="Start Big Box instead of LaunchBox" />
+
+            <DockPanel Margin="0,12,0,0">
+              <Button DockPanel.Dock="Right" Content="Scan again" Click="OnRescan" />
+              <TextBlock Text="Detected LaunchBox installs and the plugin" Style="{StaticResource Subheading}" Margin="0" />
+            </DockPanel>
+            <TextBlock Style="{StaticResource Hint}" Text="The plugin must be installed in every LaunchBox you start games from. Close LaunchBox before installing, updating or removing it." />
+            <ItemsControl x:Name="Installs" Margin="0,6,0,0">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                  <Border Margin="0,2" Padding="8,6" Background="{StaticResource CardBrush}" BorderBrush="{StaticResource CardBorderBrush}" BorderThickness="1" CornerRadius="4">
+                    <DockPanel>
+                      <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                        <Button Content="Use this one" Margin="0,0,6,0" Click="OnUseInstall" Tag="{Binding}" />
+                        <Button Content="Install / update" Margin="0,0,6,0" Click="OnInstallPlugin" Tag="{Binding}" />
+                        <Button Content="Remove" Click="OnRemovePlugin" Tag="{Binding}" />
+                      </StackPanel>
+                      <StackPanel>
+                        <TextBlock Text="{Binding Name}" FontWeight="SemiBold" />
+                        <TextBlock Text="{Binding Directory}" Style="{StaticResource Hint}" FontSize="11" />
+                        <TextBlock Text="{Binding PluginStatus}" />
+                      </StackPanel>
+                    </DockPanel>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <TextBlock x:Name="NoInstallsText" Visibility="Collapsed" Foreground="{StaticResource WarningBrush}" Text="No LaunchBox install was found. Use Browse above." />
+          </StackPanel>
+        </ScrollViewer>
+      </TabItem>
+
+      <!-- Overrides -->
+      <TabItem Header="Overrides">
+        <ScrollViewer VerticalScrollBarVisibility="Auto">
+          <StackPanel Margin="16">
+            <TextBlock Style="{StaticResource Hint}" Text="Overrides change where a platform or a single game opens. A game override wins over a platform override." />
+
+            <TextBlock Text="Per platform" Style="{StaticResource Subheading}" />
+            <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+              <ComboBox x:Name="PlatformPicker" Width="240" IsEditable="True" />
+              <Button Content="Add platform override" Margin="8,0,0,0" Click="OnAddPlatform" />
+              <Button Content="Remove selected" Margin="8,0,0,0" Click="OnRemovePlatform" />
+            </StackPanel>
+            <DataGrid x:Name="PlatformGrid" AutoGenerateColumns="False" CanUserAddRows="False" HeadersVisibility="Column" MinHeight="90" MaxHeight="220">
+              <DataGrid.Columns>
+                <DataGridTextColumn Header="Platform" Binding="{Binding Platform, UpdateSourceTrigger=PropertyChanged}" Width="*" />
+                <DataGridComboBoxColumn x:Name="PlatformTargetColumn" Header="Open on" SelectedItemBinding="{Binding Target}" Width="150" />
+                <DataGridComboBoxColumn x:Name="PlatformMonitorColumn" Header="Specific monitor" SelectedItemBinding="{Binding SpecificMonitor}" Width="190" />
+                <DataGridComboBoxColumn x:Name="PlatformPresentationColumn" Header="Window" SelectedItemBinding="{Binding Presentation}" Width="110" />
+              </DataGrid.Columns>
+            </DataGrid>
+
+            <TextBlock Text="Per game" Style="{StaticResource Subheading}" />
+            <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+              <ComboBox x:Name="RecentGamePicker" Width="320" DisplayMemberPath="Title" />
+              <Button Content="Add game override" Margin="8,0,0,0" Click="OnAddGame" />
+              <Button Content="Remove selected" Margin="8,0,0,0" Click="OnRemoveGame" />
+            </StackPanel>
+            <TextBlock Style="{StaticResource Hint}" Text="Games appear in this list after you have launched them once from LaunchBox." />
+            <DataGrid x:Name="GameGrid" AutoGenerateColumns="False" CanUserAddRows="False" HeadersVisibility="Column" MinHeight="90" MaxHeight="220" Margin="0,4,0,0">
+              <DataGrid.Columns>
+                <DataGridTextColumn Header="Game" Binding="{Binding GameTitle}" IsReadOnly="True" Width="*" />
+                <DataGridComboBoxColumn x:Name="GameTargetColumn" Header="Open on" SelectedItemBinding="{Binding Target}" Width="150" />
+                <DataGridComboBoxColumn x:Name="GameMonitorColumn" Header="Specific monitor" SelectedItemBinding="{Binding SpecificMonitor}" Width="190" />
+                <DataGridComboBoxColumn x:Name="GamePresentationColumn" Header="Window" SelectedItemBinding="{Binding Presentation}" Width="110" />
+              </DataGrid.Columns>
+            </DataGrid>
+          </StackPanel>
+        </ScrollViewer>
+      </TabItem>
+
+      <!-- Emulators -->
+      <TabItem Header="Emulators">
+        <ScrollViewer VerticalScrollBarVisibility="Auto">
+          <StackPanel Margin="16">
+            <TextBlock Style="{StaticResource Hint}" Text="Rules that recognise an emulator by its executable and say how to make it fullscreen. Anything without a rule is still moved, using borderless fullscreen." />
+            <TextBlock Text="Your rules (checked first)" Style="{StaticResource Subheading}" />
+            <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+              <Button Content="Add rule" Click="OnAddEmulator" />
+              <Button Content="Remove selected" Margin="8,0,0,0" Click="OnRemoveEmulator" />
+            </StackPanel>
+            <DataGrid x:Name="CustomEmulatorGrid" AutoGenerateColumns="False" CanUserAddRows="False" HeadersVisibility="Column" MinHeight="80" MaxHeight="200">
+              <DataGrid.Columns>
+                <DataGridCheckBoxColumn Header="On" Binding="{Binding Enabled}" Width="40" />
+                <DataGridTextColumn Header="Name" Binding="{Binding Name}" Width="150" />
+                <DataGridTextColumn Header="Executables (comma separated, * wildcards, may include \folder\)" Binding="{Binding Patterns}" Width="*" />
+                <DataGridComboBoxColumn x:Name="CustomFullscreenColumn" Header="Fullscreen" SelectedItemBinding="{Binding Fullscreen}" Width="110" />
+                <DataGridComboBoxColumn x:Name="CustomHotkeyColumn" Header="Hotkey" SelectedItemBinding="{Binding Hotkey}" Width="110" />
+              </DataGrid.Columns>
+            </DataGrid>
+            <TextBlock Text="Built-in rules" Style="{StaticResource Subheading}" />
+            <DataGrid x:Name="BuiltInEmulatorGrid" AutoGenerateColumns="False" IsReadOnly="True" HeadersVisibility="Column">
+              <DataGrid.Columns>
+                <DataGridTextColumn Header="Name" Binding="{Binding Name}" Width="170" />
+                <DataGridTextColumn Header="Executables" Binding="{Binding Patterns}" Width="*" />
+                <DataGridTextColumn Header="Fullscreen" Binding="{Binding Fullscreen}" Width="100" />
+                <DataGridTextColumn Header="Hotkey" Binding="{Binding Hotkey}" Width="100" />
+              </DataGrid.Columns>
+            </DataGrid>
+          </StackPanel>
+        </ScrollViewer>
+      </TabItem>
+
+      <!-- About -->
+      <TabItem Header="About">
+        <StackPanel Margin="16">
+          <TextBlock Text="LaunchBox Monitor Picker" Style="{StaticResource Heading}" />
+          <TextBlock x:Name="VersionText" />
+          <TextBlock Style="{StaticResource Hint}" Margin="0,8,0,0" Text="Opens LaunchBox on one monitor and moves every game you launch onto another, such as a CRT. Works with eXoDOS, eXoWin3x, eXoWin9x, eXoScummVM and any other LaunchBox platform." />
+          <TextBlock Style="{StaticResource Hint}" Margin="0,8,0,0" Text="No telemetry, no ads, no network connections. Everything runs on this computer." />
+          <TextBlock x:Name="SettingsPathText" Style="{StaticResource Hint}" Margin="0,8,0,0" />
+          <Button Content="Run the setup wizard again" HorizontalAlignment="Left" Margin="0,16,0,0" Click="OnRunWizard" />
+        </StackPanel>
+      </TabItem>
+    </TabControl>
+  </DockPanel>
+</Window>

@@ -1,0 +1,277 @@
+﻿using System.Windows;
+using System.Windows.Threading;
+using LaunchBoxMonitorPicker.App.Services;
+using LaunchBoxMonitorPicker.App.Views;
+using LaunchBoxMonitorPicker.Core.Frontend;
+using LaunchBoxMonitorPicker.Core.Ipc;
+using LaunchBoxMonitorPicker.Core.Platform;
+using LaunchBoxMonitorPicker.Core.Routing;
+using LaunchBoxMonitorPicker.Core.Settings;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+
+namespace LaunchBoxMonitorPicker.App;
+
+public partial class App : Application
+{
+    private const string MutexName = @"Local\LaunchBoxMonitorPicker.SingleInstance";
+    private const string ShowSettingsEventName = @"Local\LaunchBoxMonitorPicker.ShowSettings";
+
+    private Mutex? _singleInstance;
+    private EventWaitHandle? _showSettingsSignal;
+    private ServiceProvider? _services;
+    private ILogger<App>? _logger;
+    private RoutingEngine? _engine;
+    private LaunchEventPipeServer? _pipeServer;
+    private TrayIcon? _tray;
+    private SettingsWindow? _settingsWindow;
+    private bool _shuttingDown;
+
+    public static bool IsBackgroundStart { get; private set; }
+
+    protected override void OnStartup(StartupEventArgs e)
+    {
+        base.OnStartup(e);
+        IsBackgroundStart = e.Args.Contains("--background", StringComparer.OrdinalIgnoreCase);
+
+        _singleInstance = new Mutex(initiallyOwned: true, MutexName, out var isFirstInstance);
+        if (!isFirstInstance)
+        {
+            // Already running: ask the running copy to show its settings, then quit.
+            try
+            {
+                using var signal = EventWaitHandle.OpenExisting(ShowSettingsEventName);
+                signal.Set();
+            }
+            catch (WaitHandleCannotBeOpenedException)
+            {
+                // The other instance is still starting up.
+            }
+
+            Shutdown();
+            return;
+        }
+
+        _services = Composition.Build();
+        _logger = _services.GetRequiredService<ILogger<App>>();
+        _logger.LogInformation("LaunchBox Monitor Picker {Version} starting", Composition.Version);
+        HookUnhandledExceptions();
+
+        // Undo any display mode a previous run left behind (for example after a crash or power loss).
+        if (_services.GetRequiredService<PrimaryMonitorSwitcher>().RecoverFromJournal())
+        {
+            _logger.LogWarning("Restored the display layout left changed by a previous session");
+        }
+
+        var restored = _services.GetRequiredService<DisplayModeSwitcher>().RecoverFromJournal();
+        if (restored > 0)
+        {
+            _logger.LogWarning("Restored {Count} display mode(s) left over from a previous session", restored);
+        }
+
+        var settings = _services.GetRequiredService<SettingsService>();
+        Composition.ApplyLoggingLevel(settings.Current);
+        settings.Changed += OnSettingsChanged;
+
+        _engine = _services.GetRequiredService<RoutingEngine>();
+        _engine.GameLaunching += (_, message) =>
+            settings.Update(s => s.WithRecentGame(new RecentGame { GameId = message.GameId, Title = message.GameTitle, Platform = message.Platform }));
+
+        _tray = _services.GetRequiredService<TrayIcon>();
+        _tray.OpenSettingsRequested += (_, _) => ShowSettings();
+        _tray.StartFrontendRequested += (_, _) => _ = StartFrontendAsync();
+        _tray.ExitRequested += (_, _) => ExitApplication();
+        _tray.Show();
+
+        if (!settings.Current.SetupCompleted)
+        {
+            RunSetupWizard();
+        }
+
+        _pipeServer = new LaunchEventPipeServer(_engine.HandleMessage, _services.GetRequiredService<ILogger<LaunchEventPipeServer>>());
+        _pipeServer.Start();
+        _engine.Start();
+
+        ListenForShowSettings();
+
+        if (settings.Current.SetupCompleted && settings.Current.StartFrontendOnLaunch && !IsBackgroundStart)
+        {
+            _ = StartFrontendAsync();
+        }
+    }
+
+    protected override void OnExit(ExitEventArgs e)
+    {
+        ShutdownServices();
+        base.OnExit(e);
+    }
+
+    private void RunSetupWizard()
+    {
+        var services = _services!;
+        var wizard = ActivatorUtilities.CreateInstance<SetupWizardWindow>(services);
+        wizard.ShowDialog();
+        if (!services.GetRequiredService<SettingsService>().Current.SetupCompleted)
+        {
+            services.GetRequiredService<INotificationService>().Notify(
+                "Setup not finished",
+                "Games will open on the primary monitor until you choose a game monitor. Right-click the tray icon and choose Open Settings.",
+                NotificationLevel.Warning);
+        }
+    }
+
+    public void ShowSettings()
+    {
+        if (_services is null)
+        {
+            return;
+        }
+
+        if (_settingsWindow is { IsLoaded: true })
+        {
+            _settingsWindow.Activate();
+            return;
+        }
+
+        _settingsWindow = ActivatorUtilities.CreateInstance<SettingsWindow>(_services);
+        _settingsWindow.Closed += (_, _) => _settingsWindow = null;
+        _settingsWindow.Show();
+        _settingsWindow.Activate();
+    }
+
+    private async Task StartFrontendAsync()
+    {
+        try
+        {
+            var services = _services!;
+            var launcher = services.GetRequiredService<FrontendLauncher>();
+            var result = await launcher.LaunchAsync(services.GetRequiredService<SettingsService>().Current).ConfigureAwait(true);
+            _logger?.LogInformation("Frontend start: {Result}", result);
+        }
+        catch (Exception ex)
+        {
+            _logger?.LogError(ex, "Starting the frontend failed");
+        }
+    }
+
+    private void OnSettingsChanged(object? sender, (AppSettings Old, AppSettings New) change)
+    {
+        Composition.ApplyLoggingLevel(change.New);
+        if (change.Old.StartWithWindows != change.New.StartWithWindows)
+        {
+            try
+            {
+                _services!.GetRequiredService<IStartupRegistration>().SetEnabled(change.New.StartWithWindows);
+            }
+            catch (Exception ex) when (ex is UnauthorizedAccessException or System.Security.SecurityException or IOException)
+            {
+                _logger?.LogError(ex, "Could not change the start-with-Windows setting");
+            }
+        }
+    }
+
+    private void ListenForShowSettings()
+    {
+        _showSettingsSignal = new EventWaitHandle(false, EventResetMode.AutoReset, ShowSettingsEventName);
+        var thread = new Thread(() =>
+        {
+            while (!_shuttingDown && _showSettingsSignal.WaitOne())
+            {
+                if (_shuttingDown)
+                {
+                    break;
+                }
+
+                Dispatcher.BeginInvoke(ShowSettings);
+            }
+        })
+        {
+            IsBackground = true,
+            Name = "ShowSettingsListener",
+        };
+        thread.Start();
+    }
+
+    public void ExitApplication()
+    {
+        ShutdownServices();
+        Shutdown();
+    }
+
+    private void ShutdownServices()
+    {
+        if (_shuttingDown)
+        {
+            return;
+        }
+
+        _shuttingDown = true;
+        _logger?.LogInformation("Shutting down");
+        try
+        {
+            _engine?.Shutdown(); // restores any display modes still changed
+            _pipeServer?.DisposeAsync().AsTask().Wait(TimeSpan.FromSeconds(2));
+        }
+        catch (Exception ex)
+        {
+            _logger?.LogError(ex, "Error during shutdown");
+        }
+
+        _showSettingsSignal?.Set();
+        _tray?.Dispose();
+        _services?.Dispose();
+        Composition.CloseLogging();
+        _singleInstance?.ReleaseMutex();
+        _singleInstance?.Dispose();
+    }
+
+    private void HookUnhandledExceptions()
+    {
+        DispatcherUnhandledException += (_, e) =>
+        {
+            _logger?.LogError(e.Exception, "Unhandled UI exception");
+            e.Handled = true;
+        };
+
+        TaskScheduler.UnobservedTaskException += (_, e) =>
+        {
+            _logger?.LogError(e.Exception, "Unobserved task exception");
+            e.SetObserved();
+        };
+
+        AppDomain.CurrentDomain.UnhandledException += (_, e) =>
+        {
+            _logger?.LogCritical(e.ExceptionObject as Exception, "Fatal error");
+            try
+            {
+                // Best effort: never leave a CRT in a game mode. The journal covers the rest on next start.
+                _services?.GetService<DisplayModeSwitcher>()?.RestoreAll();
+                _services?.GetService<PrimaryMonitorSwitcher>()?.RestoreAll();
+            }
+            catch (Exception)
+            {
+                // Nothing more can be done here.
+            }
+
+            Composition.CloseLogging();
+        };
+    }
+
+    internal static void RunOnUiThread(Action action)
+    {
+        var dispatcher = Current?.Dispatcher;
+        if (dispatcher is null || dispatcher.HasShutdownStarted)
+        {
+            return;
+        }
+
+        if (dispatcher.CheckAccess())
+        {
+            action();
+        }
+        else
+        {
+            dispatcher.BeginInvoke(action, DispatcherPriority.Normal);
+        }
+    }
+}

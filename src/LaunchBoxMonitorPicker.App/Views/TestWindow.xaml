@@ -1,0 +1,17 @@
+<Window x:Class="LaunchBoxMonitorPicker.App.Views.TestWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Monitor test" WindowStyle="None" ResizeMode="NoResize" Topmost="True" ShowInTaskbar="False"
+        Background="#1B5E3F" Foreground="White" Cursor="Hand">
+  <Grid>
+    <Border BorderBrush="White" BorderThickness="12" />
+    <Viewbox Margin="60" StretchDirection="Both">
+      <StackPanel HorizontalAlignment="Center">
+        <TextBlock x:Name="RoleText" FontSize="60" FontWeight="Bold" HorizontalAlignment="Center" />
+        <TextBlock x:Name="NameText" FontSize="36" HorizontalAlignment="Center" Margin="0,10,0,0" />
+        <TextBlock x:Name="ModeText" FontSize="24" HorizontalAlignment="Center" Opacity="0.8" />
+        <TextBlock x:Name="CountdownText" FontSize="20" HorizontalAlignment="Center" Margin="0,30,0,0" Opacity="0.8" />
+      </StackPanel>
+    </Viewbox>
+  </Grid>
+</Window>

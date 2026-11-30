@@ -1,0 +1,80 @@
+﻿
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.0.31903.59
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "src", "src", "{BD5DF624-C8EA-47BA-9AFB-7D04CF519122}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "LaunchBoxMonitorPicker.App", "src\LaunchBoxMonitorPicker.App\LaunchBoxMonitorPicker.App.csproj", "{BD314F01-8F13-44AE-8E70-05AB7D5968E1}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "LaunchBoxMonitorPicker.Core", "src\LaunchBoxMonitorPicker.Core\LaunchBoxMonitorPicker.Core.csproj", "{46F7D9EC-A905-4432-9BFF-A9058A679267}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "LaunchBoxMonitorPicker.LaunchBoxPlugin", "src\LaunchBoxMonitorPicker.LaunchBoxPlugin\LaunchBoxMonitorPicker.LaunchBoxPlugin.csproj", "{566DBF5B-DDD6-4476-838C-B6821ADD9FB3}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "LaunchBoxMonitorPicker.Win32", "src\LaunchBoxMonitorPicker.Win32\LaunchBoxMonitorPicker.Win32.csproj", "{1BD9EC82-DC18-45D3-A14E-1537291B1628}"
+EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "stubs", "stubs", "{B5FA9C4C-7275-4882-AEBD-1FBC328F1A4C}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Unbroken.LaunchBox.Plugins", "stubs\Unbroken.LaunchBox.Plugins\Unbroken.LaunchBox.Plugins.csproj", "{74D49F36-43CE-4EA5-9986-B4A75002960E}"
+EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "tests", "tests", "{61C498F8-4068-480C-A91C-370DE4C7099C}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "LaunchBoxMonitorPicker.Core.Tests", "tests\LaunchBoxMonitorPicker.Core.Tests\LaunchBoxMonitorPicker.Core.Tests.csproj", "{6BE9791E-4EFE-4B94-8253-6B0D4DCB9780}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "LaunchBoxMonitorPicker.LaunchBoxPlugin.Tests", "tests\LaunchBoxMonitorPicker.LaunchBoxPlugin.Tests\LaunchBoxMonitorPicker.LaunchBoxPlugin.Tests.csproj", "{CC6A6C51-8E3F-4BCB-B28B-60C3AE70D933}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "LaunchBoxMonitorPicker.Win32.Tests", "tests\LaunchBoxMonitorPicker.Win32.Tests\LaunchBoxMonitorPicker.Win32.Tests.csproj", "{63084681-B77E-4474-BA78-725673A91265}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Any CPU = Debug|Any CPU
+		Release|Any CPU = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(SolutionProperties) = preSolution
+		HideSolutionNode = FALSE
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{BD314F01-8F13-44AE-8E70-05AB7D5968E1}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{BD314F01-8F13-44AE-8E70-05AB7D5968E1}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{BD314F01-8F13-44AE-8E70-05AB7D5968E1}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{BD314F01-8F13-44AE-8E70-05AB7D5968E1}.Release|Any CPU.Build.0 = Release|Any CPU
+		{46F7D9EC-A905-4432-9BFF-A9058A679267}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{46F7D9EC-A905-4432-9BFF-A9058A679267}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{46F7D9EC-A905-4432-9BFF-A9058A679267}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{46F7D9EC-A905-4432-9BFF-A9058A679267}.Release|Any CPU.Build.0 = Release|Any CPU
+		{566DBF5B-DDD6-4476-838C-B6821ADD9FB3}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{566DBF5B-DDD6-4476-838C-B6821ADD9FB3}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{566DBF5B-DDD6-4476-838C-B6821ADD9FB3}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{566DBF5B-DDD6-4476-838C-B6821ADD9FB3}.Release|Any CPU.Build.0 = Release|Any CPU
+		{1BD9EC82-DC18-45D3-A14E-1537291B1628}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{1BD9EC82-DC18-45D3-A14E-1537291B1628}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{1BD9EC82-DC18-45D3-A14E-1537291B1628}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{1BD9EC82-DC18-45D3-A14E-1537291B1628}.Release|Any CPU.Build.0 = Release|Any CPU
+		{74D49F36-43CE-4EA5-9986-B4A75002960E}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{74D49F36-43CE-4EA5-9986-B4A75002960E}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{74D49F36-43CE-4EA5-9986-B4A75002960E}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{74D49F36-43CE-4EA5-9986-B4A75002960E}.Release|Any CPU.Build.0 = Release|Any CPU
+		{6BE9791E-4EFE-4B94-8253-6B0D4DCB9780}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{6BE9791E-4EFE-4B94-8253-6B0D4DCB9780}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{6BE9791E-4EFE-4B94-8253-6B0D4DCB9780}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{6BE9791E-4EFE-4B94-8253-6B0D4DCB9780}.Release|Any CPU.Build.0 = Release|Any CPU
+		{CC6A6C51-8E3F-4BCB-B28B-60C3AE70D933}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{CC6A6C51-8E3F-4BCB-B28B-60C3AE70D933}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{CC6A6C51-8E3F-4BCB-B28B-60C3AE70D933}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{CC6A6C51-8E3F-4BCB-B28B-60C3AE70D933}.Release|Any CPU.Build.0 = Release|Any CPU
+		{63084681-B77E-4474-BA78-725673A91265}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{63084681-B77E-4474-BA78-725673A91265}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{63084681-B77E-4474-BA78-725673A91265}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{63084681-B77E-4474-BA78-725673A91265}.Release|Any CPU.Build.0 = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(NestedProjects) = preSolution
+		{BD314F01-8F13-44AE-8E70-05AB7D5968E1} = {BD5DF624-C8EA-47BA-9AFB-7D04CF519122}
+		{46F7D9EC-A905-4432-9BFF-A9058A679267} = {BD5DF624-C8EA-47BA-9AFB-7D04CF519122}
+		{566DBF5B-DDD6-4476-838C-B6821ADD9FB3} = {BD5DF624-C8EA-47BA-9AFB-7D04CF519122}
+		{1BD9EC82-DC18-45D3-A14E-1537291B1628} = {BD5DF624-C8EA-47BA-9AFB-7D04CF519122}
+		{74D49F36-43CE-4EA5-9986-B4A75002960E} = {B5FA9C4C-7275-4882-AEBD-1FBC328F1A4C}
+		{6BE9791E-4EFE-4B94-8253-6B0D4DCB9780} = {61C498F8-4068-480C-A91C-370DE4C7099C}
+		{CC6A6C51-8E3F-4BCB-B28B-60C3AE70D933} = {61C498F8-4068-480C-A91C-370DE4C7099C}
+		{63084681-B77E-4474-BA78-725673A91265} = {61C498F8-4068-480C-A91C-370DE4C7099C}
+	EndGlobalSection
+EndGlobal

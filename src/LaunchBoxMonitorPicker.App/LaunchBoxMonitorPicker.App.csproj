@@ -1,0 +1,64 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <!-- WinForms is used only for the tray icon (NotifyIcon). -->
+    <UseWindowsForms>true</UseWindowsForms>
+    <RootNamespace>LaunchBoxMonitorPicker.App</RootNamespace>
+    <AssemblyName>LaunchBoxMonitorPicker</AssemblyName>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets\app.ico</ApplicationIcon>
+    <!-- DPI awareness (PerMonitorV2) is declared in app.manifest for WPF; this WinForms analyzer rule does not apply. -->
+    <NoWarn>$(NoWarn);WFAC010</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Avoid WinForms/WPF type name clashes (Application, UserControl, KeyEventArgs...). -->
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+    <Using Include="System.IO" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="8.0.1" />
+    <PackageReference Include="Microsoft.Extensions.Logging" Version="8.0.1" />
+    <PackageReference Include="Serilog" Version="4.1.0" />
+    <PackageReference Include="Serilog.Extensions.Logging" Version="8.0.0" />
+    <PackageReference Include="Serilog.Sinks.File" Version="6.0.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\LaunchBoxMonitorPicker.Core\LaunchBoxMonitorPicker.Core.csproj" />
+    <ProjectReference Include="..\LaunchBoxMonitorPicker.Win32\LaunchBoxMonitorPicker.Win32.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Resource Include="Assets\app.ico" />
+  </ItemGroup>
+
+  <!--
+    The LaunchBox plugin is built alongside the app (not referenced by it) and shipped in a
+    "plugin" folder next to the exe, where the plugin installer copies it from.
+  -->
+  <ItemGroup>
+    <ProjectReference Include="..\LaunchBoxMonitorPicker.LaunchBoxPlugin\LaunchBoxMonitorPicker.LaunchBoxPlugin.csproj"
+                      ReferenceOutputAssembly="false"
+                      Private="false"
+                      GlobalPropertiesToRemove="RuntimeIdentifier;SelfContained;PublishSingleFile;PublishReadyToRun" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <PluginOutputPath>$(MSBuildThisFileDirectory)..\LaunchBoxMonitorPicker.LaunchBoxPlugin\bin\$(Configuration)\net8.0-windows\LaunchBoxMonitorPicker.LaunchBoxPlugin.dll</PluginOutputPath>
+  </PropertyGroup>
+
+  <Target Name="CopyLaunchBoxPlugin" AfterTargets="Build">
+    <Copy SourceFiles="$(PluginOutputPath)" DestinationFolder="$(OutDir)plugin" SkipUnchangedFiles="true" />
+  </Target>
+
+  <Target Name="PublishLaunchBoxPlugin" AfterTargets="Publish">
+    <Copy SourceFiles="$(PluginOutputPath)" DestinationFolder="$(PublishDir)plugin" SkipUnchangedFiles="true" />
+  </Target>
+
+</Project>
