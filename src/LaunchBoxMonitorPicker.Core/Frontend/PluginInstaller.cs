@@ -39,7 +39,13 @@ public sealed class PluginInstaller
 
     public bool IsInstalled(LaunchBoxInstall install) => File.Exists(InstalledPluginPath(install));
 
-    /// <summary>True when the installed copy matches the shipped copy byte for byte.</summary>
+    /// <summary>
+    /// True when the installed copy is the shipped one. Since 0.4.0 the shipped file is the plugin
+    /// loader, whose assembly version is pinned and only bumped when the loader itself changes, so
+    /// two builds of the same loader count as up to date (their bytes differ by build details only).
+    /// Older plugins carry the app's version and are replaced. Files that are not assemblies are
+    /// compared byte for byte.
+    /// </summary>
     public bool IsUpToDate(LaunchBoxInstall install)
     {
         var installed = InstalledPluginPath(install);
@@ -50,6 +56,11 @@ public sealed class PluginInstaller
 
         try
         {
+            if (TryGetAssemblyIdentity(installed) is { } installedIdentity && TryGetAssemblyIdentity(SourcePluginPath) is { } sourceIdentity)
+            {
+                return installedIdentity == sourceIdentity;
+            }
+
             return File.ReadAllBytes(installed).AsSpan().SequenceEqual(File.ReadAllBytes(SourcePluginPath));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -114,6 +125,19 @@ public sealed class PluginInstaller
         {
             _logger.LogError(ex, "Could not remove plugin from {Dir}", install.Directory);
             return PluginInstallResult.Failed;
+        }
+    }
+
+    private static string? TryGetAssemblyIdentity(string path)
+    {
+        try
+        {
+            var name = System.Reflection.AssemblyName.GetAssemblyName(path);
+            return $"{name.Name}, {name.Version}";
+        }
+        catch (Exception ex) when (ex is BadImageFormatException or FileLoadException or ArgumentException)
+        {
+            return null;
         }
     }
 

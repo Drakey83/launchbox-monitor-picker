@@ -136,6 +136,25 @@ public sealed class PluginInstallerTests : IDisposable
     }
 
     [Fact]
+    public void Assemblies_are_compared_by_name_and_version_not_bytes()
+    {
+        var (installer, install) = Setup();
+        var assembly = File.ReadAllBytes(typeof(PluginInstaller).Assembly.Location);
+        File.WriteAllBytes(installer.SourcePluginPath, assembly);
+        installer.Install(install);
+
+        // Same loader rebuilt elsewhere: same name and version, different bytes. Up to date.
+        File.WriteAllBytes(PluginInstaller.InstalledPluginPath(install), [.. assembly, 0]);
+        Assert.True(installer.IsUpToDate(install));
+
+        // A different assembly (an old full plugin carries another version): replaced.
+        File.WriteAllBytes(PluginInstaller.InstalledPluginPath(install), File.ReadAllBytes(typeof(PluginInstallerTests).Assembly.Location));
+        Assert.False(installer.IsUpToDate(install));
+        Assert.Equal(PluginInstallResult.Installed, installer.Install(install));
+        Assert.True(installer.IsUpToDate(install));
+    }
+
+    [Fact]
     public void Missing_source_is_reported()
     {
         var (installer, install) = Setup(withSource: false);

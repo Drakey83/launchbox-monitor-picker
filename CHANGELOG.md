@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-11-30
+
+### Fixed
+
+- The plugin loader is recognised as up to date by its version, not its exact bytes, so the app no
+  longer swaps it in LaunchBox's Plugins folder just because it was built on another machine.
+
 ## [0.4.0] - 2026-11-30
 
 ### Changed
@@ -139,7 +146,8 @@ All notable changes to this project are documented here. The format follows
 - Rolling log files in `%APPDATA%\LaunchBoxMonitorPicker\logs`.
 - CI on Windows; an Inno Setup installer and a portable zip on tagged releases.
 
-[Unreleased]: https://github.com/Drakey83/launchbox-monitor-picker/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/Drakey83/launchbox-monitor-picker/compare/v0.4.1...HEAD
+[0.4.1]: https://github.com/Drakey83/launchbox-monitor-picker/releases/tag/v0.4.1
 [0.4.0]: https://github.com/Drakey83/launchbox-monitor-picker/releases/tag/v0.4.0
 [0.3.1]: https://github.com/Drakey83/launchbox-monitor-picker/releases/tag/v0.3.1
 [0.3.0]: https://github.com/Drakey83/launchbox-monitor-picker/releases/tag/v0.3.0

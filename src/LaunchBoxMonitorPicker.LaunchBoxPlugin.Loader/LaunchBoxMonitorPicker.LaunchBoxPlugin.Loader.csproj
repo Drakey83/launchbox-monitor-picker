@@ -4,8 +4,9 @@
     The file LaunchBox loads from its Plugins folder. It is a small loader that never needs to
     change: it reads the real plugin (LaunchBoxMonitorPicker.PluginRuntime.dll) from the app's own
     install folder into memory, without locking the file, and reloads it when the app is updated.
-    Its version is fixed so its bytes stay the same from release to release, which means LaunchBox
-    never has to be closed to swap the file in its Plugins folder.
+    Its version is pinned: the app treats an installed loader with the same version as up to date,
+    so app updates never need to swap the file in LaunchBox's Plugins folder. Bump the version only
+    when this loader itself changes.
   -->
   <PropertyGroup>
     <TargetFramework>net8.0-windows</TargetFramework>

@@ -297,8 +297,9 @@ LaunchBox, waited for the app to copy the new file, and opened LaunchBox again.
 | **Fixed loader in Plugins, runtime in the app folder, loaded from memory** | **Chosen.** |
 
 - `LaunchBoxMonitorPicker.LaunchBoxPlugin.dll` (the loader) is the only file in LaunchBox's Plugins
-  folder. Its version is pinned to 1.0.0 and it builds to the same bytes in every release, so the
-  app never needs to replace it.
+  folder. Its version is pinned to 1.0.0 and only bumped if the loader itself changes. The app compares
+  that version (not the bytes, which differ between builds), so it never replaces the loader
+  because of an app update.
 - The loader finds the app through the registry entry the app writes on every start (falling back
   to the default install folder) and reads `plugin\LaunchBoxMonitorPicker.PluginRuntime.dll` into
   memory. The file is closed straight away, so the installer can replace it while LaunchBox runs.
