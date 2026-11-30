@@ -111,6 +111,14 @@ public interface INotificationService
     void Notify(string title, string message, NotificationLevel level = NotificationLevel.Info);
 }
 
+/// <summary>Registers the app to start when the user signs in to Windows.</summary>
+public interface IStartupRegistration
+{
+    bool IsEnabled();
+
+    void SetEnabled(bool enabled);
+}
+
 /// <summary>Starts processes.</summary>
 public interface IProcessLauncher
 {

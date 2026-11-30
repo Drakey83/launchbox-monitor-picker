@@ -1,0 +1,114 @@
+using LaunchBoxMonitorPicker.Core.Geometry;
+using LaunchBoxMonitorPicker.Core.Monitors;
+using LaunchBoxMonitorPicker.Core.Settings;
+using static LaunchBoxMonitorPicker.Win32.WindowStyleMath;
+
+namespace LaunchBoxMonitorPicker.Win32.Tests;
+
+// Only the pure helpers are tested here. The P/Invoke wrappers are thin and would need the real
+// display API, which tests must not touch.
+
+public class WindowStyleMathTests
+{
+    private const long WS_VISIBLE = 0x10000000;
+    private const long OverlappedWindow = WS_CAPTION | WS_THICKFRAME | WS_MINIMIZEBOX | WS_MAXIMIZEBOX | WS_SYSMENU;
+
+    [Fact]
+    public void Borderless_style_removes_frame_bits_and_keeps_others()
+    {
+        var style = OverlappedWindow | WS_VISIBLE;
+        var result = BorderlessStyle(style);
+        Assert.Equal(WS_VISIBLE, result);
+        Assert.False(HasFrame(result));
+        Assert.True(HasFrame(style));
+    }
+
+    [Fact]
+    public void Borderless_ex_style_removes_edges_but_keeps_tool_window_bit()
+    {
+        var ex = WS_EX_CLIENTEDGE | WS_EX_WINDOWEDGE | WS_EX_DLGMODALFRAME | WS_EX_STATICEDGE | WS_EX_TOOLWINDOW;
+        Assert.Equal(WS_EX_TOOLWINDOW, BorderlessExStyle(ex));
+    }
+
+    [Fact]
+    public void Alt_enter_sequence_is_balanced()
+    {
+        var seq = KeySequence(FullscreenHotkey.AltEnter);
+        Assert.Equal(
+            [new KeyEvent(VK_MENU, false, false), new KeyEvent(VK_RETURN, false, false), new KeyEvent(VK_RETURN, false, true), new KeyEvent(VK_MENU, false, true)],
+            seq);
+    }
+
+    [Fact]
+    public void Ctrl_alt_pageup_releases_modifiers_in_reverse_and_marks_extended()
+    {
+        var seq = KeySequence(FullscreenHotkey.CtrlAltPageUp);
+        Assert.Equal(6, seq.Count);
+        Assert.Equal(VK_CONTROL, seq[0].VirtualKey);
+        Assert.True(seq[2].Extended);
+        Assert.Equal(new KeyEvent(VK_MENU, false, true), seq[4]);
+        Assert.Equal(new KeyEvent(VK_CONTROL, false, true), seq[5]);
+    }
+
+    [Fact]
+    public void F_key_has_no_modifiers_and_none_has_no_events()
+    {
+        Assert.Equal(2, KeySequence(FullscreenHotkey.F).Count);
+        Assert.Empty(KeySequence(FullscreenHotkey.None));
+    }
+}
+
+public class MonitorAssemblerTests
+{
+    [Fact]
+    public void Builds_monitors_with_identity_and_orders_primary_first()
+    {
+        var raw = new[]
+        {
+            new RawMonitor(@"\\.\DISPLAY3", new PixelRect(-1024, 617, 1024, 768), new PixelRect(-1024, 617, 1024, 728), false),
+            new RawMonitor(@"\\.\DISPLAY1", new PixelRect(0, 0, 3440, 1440), new PixelRect(0, 0, 3440, 1400), true),
+        };
+        var targets = new Dictionary<string, RawTarget>(StringComparer.OrdinalIgnoreCase)
+        {
+            [@"\\.\DISPLAY3"] = new(@"\\?\DISPLAY#DEL32B0#5&4cd58d0&0&UID4352#{e6f07b5f}", "DELL M781s "),
+            [@"\\.\DISPLAY1"] = new(@"\\?\DISPLAY#ACR078B#5&4cd58d0&0&UID4353#{e6f07b5f}", "XZ342CK"),
+        };
+
+        var monitors = MonitorAssembler.Build(
+            raw,
+            targets,
+            gdi => gdi.EndsWith('3') ? [new DisplayMode(640, 480, 85), new DisplayMode(1024, 768, 85)] : [],
+            gdi => gdi.EndsWith('3') ? new DisplayMode(1024, 768, 85) : null);
+
+        Assert.Equal("XZ342CK", monitors[0].FriendlyName);
+        Assert.True(monitors[0].IsPrimary);
+        Assert.Equal(new DisplayMode(3440, 1440, 0), monitors[0].CurrentMode);
+
+        var crt = monitors[1];
+        Assert.Equal("DELL M781s", crt.FriendlyName);
+        Assert.Equal("DEL", crt.EdidManufacturer);
+        Assert.Equal(new DisplayMode(1024, 768, 85), crt.MaxMode);
+        Assert.Equal(2, crt.SupportedModes.Count);
+    }
+
+    [Fact]
+    public void Missing_target_gets_a_non_empty_fallback_id()
+    {
+        var monitors = MonitorAssembler.Build(
+            [new RawMonitor(@"\\.\DISPLAY7", new PixelRect(0, 0, 800, 600), new PixelRect(0, 0, 800, 560), true)],
+            new Dictionary<string, RawTarget>(),
+            _ => [],
+            _ => null);
+        Assert.Equal(@"GDI:\\.\DISPLAY7", monitors[0].DevicePath);
+        Assert.Equal(string.Empty, monitors[0].FriendlyName);
+    }
+
+    [Fact]
+    public void NormalizeModes_dedupes_filters_bogus_refresh_and_includes_current()
+    {
+        var modes = MonitorAssembler.NormalizeModes(
+            [new(640, 480, 60), new(640, 480, 60), new(640, 480, 1), new(0, 0, 60), new(800, 600, 75)],
+            new DisplayMode(1024, 768, 85));
+        Assert.Equal([new DisplayMode(1024, 768, 85), new DisplayMode(800, 600, 75), new DisplayMode(640, 480, 60)], modes);
+    }
+}

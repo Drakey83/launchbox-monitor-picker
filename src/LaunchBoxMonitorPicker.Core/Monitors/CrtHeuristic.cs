@@ -15,15 +15,29 @@ public static class CrtHeuristic
         ArgumentNullException.ThrowIfNull(monitor);
         var score = 0;
         var max = monitor.MaxMode;
+        var current = monitor.CurrentMode;
 
-        if (max.Width > 0 && max.Height > 0 && IsFourByThree(max.Width, max.Height))
+        // The current mode is the strongest signal: GPUs often list scaled widescreen modes a CRT
+        // cannot really show (a DELL M781s reports 1920x1080 as its "maximum"), but people run CRTs
+        // at a 4:3 or 5:4 mode.
+        if (current.Width > 0 && current.Height > 0 && IsFourByThree(current.Width, current.Height))
+        {
+            score += 2;
+        }
+        else if (max.Width > 0 && max.Height > 0 && IsFourByThree(max.Width, max.Height))
+        {
+            score += 1;
+        }
+
+        // CRTs run above 60 Hz at modest resolutions (75/85/100 Hz). Gaming LCDs do too, but at far higher resolutions.
+        if (current.RefreshHz >= 70 && current.Pixels > 0 && current.Pixels <= MaxCrtPixels)
         {
             score += 2;
         }
 
         if (max.Pixels > 0 && max.Pixels <= MaxCrtPixels)
         {
-            score += 2;
+            score += 1;
         }
 
         // CRTs commonly advertise refresh rates above 60 Hz at low resolutions (75/85/100 Hz)

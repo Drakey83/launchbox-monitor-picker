@@ -195,6 +195,31 @@ public class CrtHeuristicTests
     }
 
     [Fact]
+    public void Suggests_crt_even_when_driver_lists_widescreen_modes()
+    {
+        // Real data from the development machine: the CRT runs 1024x768 @ 85 Hz but the GPU lists
+        // up to 1920x1080; the Cintiq is 1920x1200 @ 59 Hz; the Xeneon Edge is 2560x720.
+        var monitors = new List<MonitorInfo>
+        {
+            TestMonitors.Make("ACR078B", 0, 0, 3440, 1440, primary: true, name: "XZ342CK", refresh: 144),
+            TestMonitors.Make("DEL32B0", -1024, 617, 1024, 768, name: "DELL M781s", refresh: 85, modes:
+                [new(1920, 1080, 60), new(1024, 768, 85), new(800, 600, 85), new(640, 480, 85)]),
+            TestMonitors.Make("CRXED00", 899, 1440, 2560, 720, name: "XENEON EDGE", modes: [new(1920, 1080, 60), new(2560, 720, 60)]),
+            TestMonitors.Make("WAC1025", 3440, 0, 1920, 1200, name: "Cintiq 24HDT", refresh: 59, modes: [new(1920, 1200, 60), new(640, 480, 75)]),
+            TestMonitors.Make("TCL0000", 3459, -2160, 3840, 2160, name: "55S405", modes: [new(4096, 2160, 60)]),
+        };
+
+        Assert.Equal("DELL M781s", CrtHeuristic.SuggestLikelyCrt(monitors)?.FriendlyName);
+    }
+
+    [Fact]
+    public void High_refresh_gaming_lcd_is_not_mistaken_for_a_crt()
+    {
+        var lcd = TestMonitors.Make("ACR078B", 0, 0, 3440, 1440, refresh: 144);
+        Assert.True(CrtHeuristic.Score(lcd) < 3);
+    }
+
+    [Fact]
     public void No_suggestion_on_a_single_monitor_machine()
     {
         Assert.Null(CrtHeuristic.SuggestLikelyCrt([TestMonitors.Make("DEL32B0", 0, 0, 1024, 768, primary: true)]));
