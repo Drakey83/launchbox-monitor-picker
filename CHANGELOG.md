@@ -6,6 +6,18 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.4.11] - 2026-11-30
+
+### Fixed
+
+- **DOSBox games stuttering (music and game speed) on the game monitor.** Found with the stall
+  sampler: as a window, DOSBox's SDL 1.2 reads the mouse through DirectInput in shared mode, and
+  DirectInput's mouse hook handed every mouse event on to every other program's mouse hook from
+  DOSBox's main thread, waiting for each (up to ~120 ms at a time). While the game has focus, mouse
+  events are now kept from other programs' hooks, the same as in exclusive fullscreen (where the
+  stutter never happened). Keyboard and background behaviour are unchanged. See
+  docs/known-limitations.md.
+
 ## [0.4.10] - 2026-11-30
 
 ### Added
@@ -246,7 +258,8 @@ All notable changes to this project are documented here. The format follows
 - Rolling log files in `%APPDATA%\LaunchBoxMonitorPicker\logs`.
 - CI on Windows; an Inno Setup installer and a portable zip on tagged releases.
 
-[Unreleased]: https://github.com/Drakey83/launchbox-monitor-picker/compare/v0.4.10...HEAD
+[Unreleased]: https://github.com/Drakey83/launchbox-monitor-picker/compare/v0.4.11...HEAD
+[0.4.11]: https://github.com/Drakey83/launchbox-monitor-picker/releases/tag/v0.4.11
 [0.4.10]: https://github.com/Drakey83/launchbox-monitor-picker/releases/tag/v0.4.10
 [0.4.9]: https://github.com/Drakey83/launchbox-monitor-picker/releases/tag/v0.4.9
 [0.4.8]: https://github.com/Drakey83/launchbox-monitor-picker/releases/tag/v0.4.8

@@ -130,3 +130,14 @@ The plugin finds the app through `HKCU\Software\LaunchBoxMonitorPicker\ExePath`.
 writes this value, and the app writes it every time it starts. A portable copy must therefore be
 started once by hand, or the plugin cannot find it. If a portable copy is moved, start it again
 from its new location.
+
+## Other programs' mouse hooks while a DOSBox game has focus
+
+eXo's DOSBox (SDL 1.2) reads the mouse through DirectInput. In real fullscreen DirectInput takes the
+mouse exclusively; as a window on the game monitor it shares it, and then every mouse event is handed
+from DOSBox's main thread to every other program's low-level mouse hook (docks, overlays, mouse
+utilities), waiting for each. That froze DOSBox for up to ~120 ms at a time (stuttering music and
+game speed). So, while a routed SDL 1.2 game has focus, its DirectInput mouse hook no longer hands
+mouse events on, the same as exclusive fullscreen. Programs that watch the mouse with a global hook
+(for example a dock that magnifies under the cursor) do not see mouse movement until you switch away
+from the game. Keyboard hooks are not affected.

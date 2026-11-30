@@ -32,6 +32,10 @@
 
 #define MAX_TRACKED 32
 
+/* An import to redirect: function name and replacement. */
+typedef struct { const char *name; void *hook; } Redirect;
+static void PatchModuleImports(HMODULE module, const char *fromDll, const Redirect *redirects, int count);
+
 static BOOL g_active;
 static BOOL g_consoleHost;
 
@@ -520,6 +524,58 @@ static void __cdecl HookSdlGlSwapBuffers(void)
     }
 }
 
+/* ---------------------------------------------------------------- DirectInput mouse: behave like fullscreen */
+
+/* SDL 1.2's DirectX driver reads the mouse through DirectInput. In fullscreen it takes the mouse
+   exclusively; as a window (which is what a game on the game monitor is) it shares it. Shared,
+   DirectInput's low-level mouse hook runs on the game's main thread for every mouse event (hundreds
+   per second) and hands each one on to every other program's mouse hook (docks, overlays, utilities),
+   waiting for each to answer. Measured with the stall sampler: up to ~120 ms freezes of DOSBox, heard
+   as stuttering music and seen as uneven game speed.
+
+   While the game has focus, mouse events are no longer handed on from DirectInput's hook, exactly
+   as in exclusive fullscreen; Windows still moves the cursor and the game still gets every event.
+   Keyboard events and everything while the game is in the background are passed on as usual. */
+typedef LRESULT (WINAPI *CallNextHookEx_t)(HHOOK, int, WPARAM, LPARAM);
+static CallNextHookEx_t RealCallNextHookEx;
+static volatile LONG g_mouseEventsKept, g_mouseEventsPassed;
+static LONG g_directInputPatched;
+
+static BOOL GameHasFocus(void)
+{
+    DWORD pid = 0;
+    HWND foreground = GetForegroundWindow();
+    if (foreground == NULL) return FALSE;
+    GetWindowThreadProcessId(foreground, &pid);
+    return pid == GetCurrentProcessId();
+}
+
+static LRESULT WINAPI HookDirectInputCallNextHookEx(HHOOK hook, int code, WPARAM wParam, LPARAM lParam)
+{
+    if (code == HC_ACTION && wParam >= WM_MOUSEFIRST && wParam <= WM_MOUSELAST && GameHasFocus())
+    {
+        InterlockedIncrement(&g_mouseEventsKept);
+        return 0;
+    }
+    if (code == HC_ACTION && wParam >= WM_MOUSEFIRST && wParam <= WM_MOUSELAST) InterlockedIncrement(&g_mouseEventsPassed);
+    return RealCallNextHookEx(hook, code, wParam, lParam);
+}
+
+/* DirectInput may load before or after this DLL arrives: called once at arrival and then from the
+   game's input checks until it is found. */
+static void PatchDirectInput(void)
+{
+    static const Redirect redirect[] = { { "CallNextHookEx", (void *)HookDirectInputCallNextHookEx } };
+    HMODULE dinput = GetModuleHandleW(L"dinput.dll"), dinput8 = GetModuleHandleW(L"dinput8.dll");
+    if (dinput == NULL && dinput8 == NULL) return;
+    if (InterlockedExchange(&g_directInputPatched, 1) != 0) return;
+    if (RealCallNextHookEx == NULL)
+        RealCallNextHookEx = (CallNextHookEx_t)GetProcAddress(GetModuleHandleW(L"user32.dll"), "CallNextHookEx");
+    if (RealCallNextHookEx == NULL) return;
+    if (dinput != NULL) PatchModuleImports(dinput, "user32.dll", redirect, 1);
+    if (dinput8 != NULL) PatchModuleImports(dinput8, "user32.dll", redirect, 1);
+}
+
 /* ---------------------------------------------------------------- window message timing (diagnostics) */
 
 /* SDL 1.2 pumps window messages with PeekMessage/GetMessage + DispatchMessage. Messages sent by other
@@ -857,12 +913,13 @@ static void WriteEmulationLine(double seconds)
     WCHAR line[1600];
     SYSTEMTIME now;
     GetLocalTime(&now);
-    wsprintfW(line, L"%04d-%02d-%02d %02d:%02d:%02d pid %lu: emulation: input checks %d/s, stalls over 20 ms: %ld (worst %d ms), window messages over 5 ms: %ld (worst %d ms), sleeps late by over 5 ms: %ld (worst %d ms), sound-lock waits over 2 ms: %ld (worst %d ms) | sound: %ld buffers (%d samples @ %d Hz), dropouts: %ld, late buffers: %ld, worst gap %ld ms, worst fill %ld ms | screen-size asks: %ld (driver lookups %ld, slow %ld, worst %ld us), mode lookups by the game: %ld",
+    wsprintfW(line, L"%04d-%02d-%02d %02d:%02d:%02d pid %lu: emulation: input checks %d/s, stalls over 20 ms: %ld (worst %d ms), window messages over 5 ms: %ld (worst %d ms), sleeps late by over 5 ms: %ld (worst %d ms), sound-lock waits over 2 ms: %ld (worst %d ms) | sound: %ld buffers (%d samples @ %d Hz), dropouts: %ld, late buffers: %ld, worst gap %ld ms, worst fill %ld ms | screen-size asks: %ld (driver lookups %ld, slow %ld, worst %ld us), mode lookups by the game: %ld | mouse events kept from other programs' hooks: %ld, passed on: %ld",
         now.wYear, now.wMonth, now.wDay, now.wHour, now.wMinute, now.wSecond, GetCurrentProcessId(),
         (int)(g_polls / seconds + 0.5), g_stalls, (int)(g_worstStallMs + 0.5), g_slowPolls, (int)(g_worstPollMs + 0.5), g_lateSleeps, (int)(g_worstSleepOverMs + 0.5),
         g_lockWaits, (int)(g_worstLockMs + 0.5),
         g_callbacks, g_audioSamples, g_audioFreq, g_dropouts, g_lateCallbacks, g_worstCallbackGapMs, g_worstCallbackMs,
-        g_screenQueries, g_driverLookups, g_slowLookups, g_worstLookupUs, g_modeLookups);
+        g_screenQueries, g_driverLookups, g_slowLookups, g_worstLookupUs, g_modeLookups,
+        g_mouseEventsKept, g_mouseEventsPassed);
     AppendSlowMessages(line, (int)(sizeof(line) / sizeof(line[0])) - 4);
     lstrcatW(line, L"\r\n");
     AppendTimingLog(line);
@@ -872,6 +929,7 @@ static void WriteEmulationLine(double seconds)
     InterlockedExchange(&g_worstCallbackGapMs, 0); InterlockedExchange(&g_worstCallbackMs, 0);
     InterlockedExchange(&g_screenQueries, 0); InterlockedExchange(&g_driverLookups, 0); InterlockedExchange(&g_slowLookups, 0);
     InterlockedExchange(&g_worstLookupUs, 0); InterlockedExchange(&g_modeLookups, 0);
+    InterlockedExchange(&g_mouseEventsKept, 0); InterlockedExchange(&g_mouseEventsPassed, 0);
 }
 
 static int __cdecl HookSdlPollEvent(void *event)
@@ -879,6 +937,7 @@ static int __cdecl HookSdlPollEvent(void *event)
     LARGE_INTEGER now;
     QueryPerformanceCounter(&now);
     if (g_freq.QuadPart == 0) QueryPerformanceFrequency(&g_freq);
+    if (!g_directInputPatched && (g_polls & 255) == 0) PatchDirectInput();
     if (g_lastPoll.QuadPart == 0) g_emuWindowStart = now;
     else
     {
@@ -1038,7 +1097,6 @@ static void *__cdecl HookSdlSetVideoMode(int width, int height, int bpp, unsigne
     return surface;
 }
 
-typedef struct { const char *name; void *hook; } Redirect;
 
 static void PatchModuleImports(HMODULE module, const char *fromDll, const Redirect *redirects, int count)
 {
@@ -1171,6 +1229,7 @@ static void RedirectDisplayModes(void)
         if (modules[i] == user32 || modules[i] == self) continue;
         PatchModule(modules[i], redirects, (int)(sizeof(redirects) / sizeof(redirects[0])));
     }
+    PatchDirectInput();
 }
 
 /* ---------------------------------------------------------------- hook entry point */
