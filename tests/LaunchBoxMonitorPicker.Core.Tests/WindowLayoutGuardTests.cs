@@ -10,10 +10,16 @@ namespace LaunchBoxMonitorPicker.Core.Tests;
 
 public class WindowLayoutGuardTests
 {
-    private static WindowInfo Window(nint h, PixelRect bounds, string cls = "AppWindow", int pid = 500, bool maximized = false) => new()
+    /// <summary>
+    /// A process id that is never the test's own: the guard ignores its own process's windows, and
+    /// on CI the test host itself was sometimes process 500, which made these tests fail at random.
+    /// </summary>
+    private static readonly int OtherProcess = Environment.ProcessId == 500 ? 501 : 500;
+
+    private static WindowInfo Window(nint h, PixelRect bounds, string cls = "AppWindow", int? pid = null, bool maximized = false) => new()
     {
         Handle = h,
-        ProcessId = pid,
+        ProcessId = pid ?? OtherProcess,
         ClassName = cls,
         Bounds = bounds,
         IsVisible = true,
