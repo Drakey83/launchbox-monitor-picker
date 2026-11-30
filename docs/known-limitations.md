@@ -25,7 +25,7 @@ other SDL 1.2 forks. These are most eXoDOS games.
 - For a bigger picture, pick a larger window size in eXo's setup, or enable the game monitor
   resolution switch (for example 640x480).
 
-## Games can appear on the main screen for a moment before moving
+## Opening games directly on the game monitor (solved in 0.3.0)
 
 **Why:** emulators decide where to open before any outside program can react, and almost all of
 them use the primary display. Moving the window afterwards can't stop it from briefly appearing
@@ -39,10 +39,18 @@ the black backdrop covered the CRT. Windows re-applies its remembered window pos
 layout changes, so this cannot be made reliable. **From 0.2.2 the switch is off by default and
 marked experimental.**
 
-**What the app does instead:** it never changes the display layout. Games are moved onto the game
-monitor as soon as their window appears, and again if they later switch themselves to fullscreen
-on the main screen (eXo's DOSBox does). Expect a game to be visible on the main screen for a second
-or two at launch. For eXoDOS, choosing **windowed** in eXo's setup removes the second jump.
+**What the app does instead (0.3.0):** a window-creation hook. Windows are *created* on the game
+monitor, moves are kept on it, and fullscreen is redirected to it. A strict recorder found zero
+window events off the game monitor across eXoDOS (DOSBox 0.74 in eXo's fullscreen mode), DOSBox ECE,
+Staging, DOSBox-X, ScummVM, DREAMM and 86Box. See docs/decision-launch-detection.md.
+
+Remaining edge cases:
+
+- If Windows Terminal is set to open new consoles as **tabs in an existing window**, an eXo console
+  can only appear in that existing window, wherever it is. The default ("new window") is placed on
+  the game monitor.
+- Emulators that bypass the Windows calls the hook redirects are still moved by the app after they
+  open. None of the emulators eXo ships do this.
 
 **If you turn the experimental switch on anyway:**
 

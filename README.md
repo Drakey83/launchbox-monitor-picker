@@ -13,7 +13,8 @@ platform. It isn't tied to DOSBox: it handles whatever emulator LaunchBox starts
 DOSBox 0.74, DOSBox ECE, DOSBox Staging, DOSBox-X, ScummVM, RetroArch, MAME, 86Box, PCBox and
 DREAMM.
 
-It runs only on your computer: no telemetry and no ads. The only network connection it ever makes
+It runs only on your computer: no telemetry and no ads. Some antivirus programs flag window hooks in
+general; the hook is open source (`native/hook`) and only acts on the game LaunchBox starts. The only network connection it ever makes
 is when you click **Check for updates**.
 
 ## Screenshots
@@ -33,19 +34,22 @@ marked but never chosen for you.
 
 ## How it works
 
-1. **The plugin.** A small LaunchBox plugin tells the app when a game is about to start, when it
-   has started, and when it exits.
-2. **The game starts as usual.** The app never changes your display layout. The primary-display switch
-   is experimental and off by default; see the limitations doc.
-3. **The app finds the game's window** and makes it fullscreen on the game monitor:
-   - Emulators whose fullscreen follows their window (DOSBox Staging, DOSBox-X, ScummVM, DREAMM)
-     use their own fullscreen.
-   - Everything else is made borderless and sized to the whole monitor.
-   - Emulators that refuse to be resized (DOSBox 0.74 and other SDL 1.2 builds) are centred on a
-     black backdrop, so they still fill the screen, letterboxed.
-   - Fullscreen games stay on top of that monitor's taskbar.
-4. **When the game exits,** any resolution change is restored. LaunchBox is never touched while a game
-   runs.
+1. **The plugin.** A small LaunchBox plugin tells the app when a game is about to start, when it has
+   started, and when it exits. It marks the processes LaunchBox starts for the game.
+2. **Window-creation hook.** Just before the game starts, the app installs a small window-creation
+   hook. In the game's processes, and in the game's console window:
+   - every window is **created on the game monitor**, so it never appears anywhere else, not for a
+     single frame;
+   - any move the game makes is kept on the game monitor;
+   - the emulator's own fullscreen and resolution changes are redirected to the game monitor, so
+     eXo's DOSBox fullscreen setting works on a CRT and your main screen's resolution is never
+     touched.
+
+   The hook does nothing in any other program, and it is removed when the game ends.
+3. **Fullscreen.** The app makes the game fullscreen on the game monitor (or keeps it windowed, if you
+   prefer) and keeps it above that monitor's taskbar.
+4. **When the game exits,** anything the app changed is restored. Your display layout is never
+   changed, and LaunchBox is never touched while a game runs.
 
 Monitors are identified by their hardware ID (EDID and device path), not by Windows' display
 numbers, so unplugging a monitor or updating a driver doesn't mix them up. Nothing assumes a

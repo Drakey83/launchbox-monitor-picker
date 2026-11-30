@@ -6,6 +6,31 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-11-29
+
+### Added
+
+- **Games open only on the game monitor, never on any other screen, not even for a frame.** A small
+  native window-creation hook (32-bit and 64-bit) is active while a game starts and runs. It only
+  touches the processes LaunchBox starts for that game, which the plugin marks, plus the game's own
+  console window:
+  - every window the game creates is created on the game monitor;
+  - any move the game makes is kept on the game monitor;
+  - the emulator's own fullscreen is redirected to the game monitor, so eXo's DOSBox fullscreen setting
+    works on the CRT and the main screen's resolution is never touched;
+  - the eXo console window opens on the game monitor too.
+
+  Verified with a recorder that logs every window event. Zero events off the game monitor for a real
+  eXoDOS game with eXo's fullscreen setting, and for DOSBox 0.74, ECE, Staging, DOSBox-X, ScummVM,
+  DREAMM and 86Box.
+- Emulators that read SDL position hints are also told to open on the game monitor.
+- eXo collections show their DOSBox fullscreen/windowed setting in Settings → LaunchBox, with the
+  same switch as eXo's setup.
+
+### Changed
+
+- No display layout changes are used; the experimental primary-display switch stays off by default.
+
 ## [0.2.2] - 2026-11-29
 
 ### Fixed
@@ -86,7 +111,8 @@ All notable changes to this project are documented here. The format follows
 - Rolling log files in `%APPDATA%\LaunchBoxMonitorPicker\logs`.
 - CI on Windows; an Inno Setup installer and a portable zip on tagged releases.
 
-[Unreleased]: https://github.com/Drakey83/launchbox-monitor-picker/compare/v0.2.2...HEAD
+[Unreleased]: https://github.com/Drakey83/launchbox-monitor-picker/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/Drakey83/launchbox-monitor-picker/releases/tag/v0.3.0
 [0.2.2]: https://github.com/Drakey83/launchbox-monitor-picker/releases/tag/v0.2.2
 [0.2.1]: https://github.com/Drakey83/launchbox-monitor-picker/releases/tag/v0.2.1
 [0.2.0]: https://github.com/Drakey83/launchbox-monitor-picker/releases/tag/v0.2.0

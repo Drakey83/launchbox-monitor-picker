@@ -42,6 +42,10 @@ Before starting, open **Settings → General**, turn on **Detailed (debug) loggi
 
 ## 4. Games open on the game monitor (main flow)
 
+Watch the **main screen** closely during every launch: nothing from the game may appear there, not
+for a moment. That includes the console window, the emulator window, and fullscreen mode changes.
+
+
 - [ ] Start LaunchBox from the tray. It opens on the LaunchBox monitor.
 - [ ] Launch an **eXoDOS** game that uses DOSBox 0.74, with eXo set to fullscreen:
   - [ ] it appears **only** on the game monitor, never on the main screen first;

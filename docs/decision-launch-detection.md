@@ -219,3 +219,49 @@ eXo's DOSBox 0.74, DOSBox Staging, ScummVM and DREAMM:
 This trades the brief "never block a launch" for a launch held for about a second. The brief allows
 bounded waits ("every move must have a timeout"), and the user explicitly asked for this behaviour.
 It is a setting, on by default.
+
+## Addendum 2 (2026-11-29): window-creation hook instead of a primary-display switch
+
+The primary-display switch (addendum 1) failed on a real 5-monitor machine. While it was active,
+Windows rearranged other windows for the whole game: LaunchBox was moved onto the CRT, and DOSBox was
+pushed off screen. It is now off by default. The requirement stays: **an eXo game never appears on any
+screen but the game monitor**, not even for a frame, and the display layout is never changed.
+
+| Option | Verdict |
+|---|---|
+| Move windows after they appear (any speed) | Always at least one frame on the main screen. Rejected. |
+| SDL position hints only | Worked for windowed SDL 1.2 builds and Staging, but eXo's console and DOSBox's fullscreen still used the main screen. Kept as a harmless extra. |
+| Switch eXo to windowed | Changes the user's eXo setting. DOSBox still created its first window at 0,0 on the main screen (about 120 ms). Rejected. |
+| **Window-creation hook (WH_CBT) scoped to the game** | **Chosen.** |
+
+How it works (native/hook, built for x86 and x64 because a hook DLL only loads into processes of the
+same bitness):
+
+- **Scope.** The app runs `lbmp_hookhost.exe` (x86 and x64) only while a game starts and runs. The
+  hook DLL loads into GUI processes but does nothing unless the process inherited `LBMP_GAME_RECT`,
+  which only the game's processes carry: the plugin sets it in LaunchBox just before the launch and
+  removes it right after.
+- **Creation.** `HCBT_CREATEWND` rewrites each top-level window's position, and size if it is too big,
+  before the window exists. It is born on the game monitor.
+- **Moves.** In the game process, the imports of `SetWindowPos` and `MoveWindow` are redirected, so
+  moves keep the window on the game monitor. Subclassing was tried first and rejected: SDL 2 replaces
+  window procedures after creation, which caused infinite recursion and crashed Staging, ScummVM and
+  DREAMM.
+- **Fullscreen.** `ChangeDisplaySettings*`, `EnumDisplaySettings*` and `GetSystemMetrics(SM_CX/CYSCREEN)`
+  with no device (meaning the primary display) are redirected to the game monitor. DOSBox 0.74's
+  "fullscreen at desktop resolution" (eXo's config) then happens on the CRT, at the CRT's resolution.
+- **Console.** eXo's `.bat` console belongs to Windows Terminal or conhost, which don't inherit the
+  game environment. While a game launches, the app publishes the game monitor in the shared block
+  `Local\LBMP_LaunchTarget`, and console windows created then are placed and guarded on the game
+  monitor while the session lasts.
+- **Safety.** The DLL pins itself in any process where it redirected calls or subclassed a window, so
+  removing the hook can never leave code pointing at an unloaded DLL. An early version without this
+  crashed Windows Terminal, which the tests caught.
+
+Verification: an unmarked observer process recorded every create, show and move event (with DWM
+cloaking and layered alpha, to count only windows actually drawn).
+
+- **eXoDOS:** a real game through LaunchBox's chain (new console, eXo fullscreen) plus the app gave
+  11 drawn events, all on the CRT. The main display mode was unchanged and nothing crashed.
+- **Other emulators:** DOSBox Staging, DOSBox-X, DOSBox ECE, ScummVM, DREAMM and 86Box each gave zero
+  events off the CRT.
