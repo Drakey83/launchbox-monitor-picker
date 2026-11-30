@@ -16,6 +16,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\LaunchBoxMonitorPicker.LaunchBoxPlugin\LaunchBoxMonitorPicker.LaunchBoxPlugin.csproj" />
+    <ProjectReference Include="..\..\src\LaunchBoxMonitorPicker.LaunchBoxPlugin.Loader\LaunchBoxMonitorPicker.LaunchBoxPlugin.Loader.csproj" />
     <ProjectReference Include="..\..\stubs\Unbroken.LaunchBox.Plugins\Unbroken.LaunchBox.Plugins.csproj" />
   </ItemGroup>
 

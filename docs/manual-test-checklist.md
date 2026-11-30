@@ -113,6 +113,9 @@ for a moment. That includes the console window, the emulator window, and fullscr
 - [ ] Installed copy: tray → **Check for Updates...** finds the newer release and shows its notes.
       **Download and install** closes the app, installs silently and restarts it in the tray. About
       then shows the new version.
+- [ ] With LaunchBox **open**, update the app, then launch a game without restarting LaunchBox.
+      `%APPDATA%\LaunchBoxMonitorPicker\logs\plugin-loader.log` says "Plugin runtime updated from
+      <old> to <new>", and the app's log shows the new plugin version for that launch.
 - [ ] Portable copy: the check shows a link to the release page instead of installing.
 - [ ] Offline: the check reports that it could not check, and nothing breaks.
 - [ ] When already up to date, the check says so.

@@ -1,11 +1,15 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <!--
-    Thin LaunchBox plugin: forwards launch/exit events to the helper app over a named pipe.
-    It must stay dependency-free so nothing extra is loaded into LaunchBox's process.
+    The plugin's real code (LaunchBoxMonitorPicker.PluginRuntime.dll): forwards launch/exit events
+    to the helper app over a named pipe. It ships in the app's "plugin" folder and is loaded into
+    LaunchBox by the loader (LaunchBoxMonitorPicker.LaunchBoxPlugin.Loader), so updating the app
+    updates it without closing LaunchBox. It must stay dependency-free so nothing extra is loaded
+    into LaunchBox's process.
   -->
   <PropertyGroup>
     <TargetFramework>net8.0-windows</TargetFramework>
+    <AssemblyName>LaunchBoxMonitorPicker.PluginRuntime</AssemblyName>
     <RootNamespace>LaunchBoxMonitorPicker.LaunchBoxPlugin</RootNamespace>
     <EnableDynamicLoading>true</EnableDynamicLoading>
   </PropertyGroup>

@@ -28,8 +28,10 @@ dotnet publish (Join-Path $root 'src/LaunchBoxMonitorPicker.App/LaunchBoxMonitor
     -o $publish
 if ($LASTEXITCODE -ne 0) { throw 'dotnet publish failed' }
 
-$plugin = Join-Path $publish 'plugin/LaunchBoxMonitorPicker.LaunchBoxPlugin.dll'
-if (-not (Test-Path $plugin)) { throw "Plugin missing from publish output: $plugin" }
+foreach ($file in 'LaunchBoxMonitorPicker.LaunchBoxPlugin.dll', 'LaunchBoxMonitorPicker.PluginRuntime.dll') {
+    $plugin = Join-Path $publish "plugin/$file"
+    if (-not (Test-Path $plugin)) { throw "Plugin missing from publish output: $plugin" }
+}
 foreach ($arch in 'x86', 'x64') {
     foreach ($file in 'lbmp_hook.dll', 'lbmp_hookhost.exe') {
         if (-not (Test-Path (Join-Path $publish "hook/$arch/$file"))) { throw "Native hook missing from publish output: hook/$arch/$file" }

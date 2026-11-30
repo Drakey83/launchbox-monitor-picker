@@ -145,6 +145,15 @@ public partial class App : Application
 
     private LaunchAck OnPluginMessage(LaunchEventMessage message)
     {
+        if (message.Kind is LaunchEventKind.FrontendStarted or LaunchEventKind.BeforeLaunch)
+        {
+            _logger?.LogInformation(
+                "Plugin event {Kind} from {Dir} (plugin {PluginVersion})",
+                message.Kind,
+                message.LaunchBoxDirectory,
+                string.IsNullOrEmpty(message.PluginVersion) ? "before 0.4.0" : message.PluginVersion);
+        }
+
         if (message.Kind == LaunchEventKind.FrontendStarted)
         {
             if (_services!.GetRequiredService<SettingsService>().Current.SetupCompleted)

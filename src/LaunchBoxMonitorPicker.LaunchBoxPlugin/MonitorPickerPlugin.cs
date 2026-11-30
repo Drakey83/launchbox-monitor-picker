@@ -1,3 +1,4 @@
+using System.Reflection;
 using LaunchBoxMonitorPicker.Core.Ipc;
 using Unbroken.LaunchBox.Plugins;
 using Unbroken.LaunchBox.Plugins.Data;
@@ -281,8 +282,21 @@ internal sealed class LaunchEventForwarder
         ApplicationPath = app?.ApplicationPath ?? game?.ApplicationPath ?? string.Empty,
         EmulatorTitle = emulator?.Title ?? string.Empty,
         EmulatorPath = emulator?.ApplicationPath ?? string.Empty,
+        PluginVersion = PluginVersion,
         TimestampUtc = DateTimeOffset.UtcNow,
     };
+
+    /// <summary>This runtime's version, e.g. "0.4.0" (the build metadata after '+' is dropped).</summary>
+    internal static readonly string PluginVersion = ReadVersion();
+
+    private static string ReadVersion()
+    {
+        var assembly = typeof(LaunchEventForwarder).Assembly;
+        var version = assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
+                      ?? assembly.GetName().Version?.ToString() ?? string.Empty;
+        var plus = version.IndexOf('+', StringComparison.Ordinal);
+        return plus > 0 ? version[..plus] : version;
+    }
 
     private void SafeSend(string line)
     {

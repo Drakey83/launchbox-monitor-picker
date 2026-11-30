@@ -1,0 +1,38 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    The file LaunchBox loads from its Plugins folder. It is a small loader that never needs to
+    change: it reads the real plugin (LaunchBoxMonitorPicker.PluginRuntime.dll) from the app's own
+    install folder into memory, without locking the file, and reloads it when the app is updated.
+    Its version is fixed so its bytes stay the same from release to release, which means LaunchBox
+    never has to be closed to swap the file in its Plugins folder.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <AssemblyName>LaunchBoxMonitorPicker.LaunchBoxPlugin</AssemblyName>
+    <RootNamespace>LaunchBoxMonitorPicker.LaunchBoxPlugin.Loader</RootNamespace>
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+    <Version>1.0.0</Version>
+    <AssemblyVersion>1.0.0.0</AssemblyVersion>
+    <FileVersion>1.0.0.0</FileVersion>
+    <InformationalVersion>1.0.0</InformationalVersion>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <Deterministic>true</Deterministic>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\stubs\Unbroken.LaunchBox.Plugins\Unbroken.LaunchBox.Plugins.csproj">
+      <Private>false</Private>
+      <ExcludeAssets>runtime</ExcludeAssets>
+    </ProjectReference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="..\LaunchBoxMonitorPicker.Core\Ipc\HelperRegistration.cs" Link="Shared\HelperRegistration.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="LaunchBoxMonitorPicker.LaunchBoxPlugin.Tests" />
+  </ItemGroup>
+
+</Project>

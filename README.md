@@ -95,6 +95,10 @@ newer version is available, click **Download and install**:
 3. It is installed silently.
 4. The app restarts in the tray.
 
+The LaunchBox plugin is updated at the same time, and LaunchBox can stay open: the next game you
+launch uses the new version. (The file in LaunchBox's Plugins folder is a small loader that never
+changes; it loads the plugin from the app's folder.)
+
 The portable version shows a link to the new zip instead. Updates are never checked automatically.
 
 ## Settings
@@ -140,8 +144,8 @@ dotnet build -c Release
 dotnet test -c Release
 ```
 
-The app is built to `src/LaunchBoxMonitorPicker.App/bin/Release/net8.0-windows/`, with the plugin in
-its `plugin` subfolder.
+The app is built to `src/LaunchBoxMonitorPicker.App/bin/Release/net8.0-windows/`, with the plugin
+loader and runtime in its `plugin` subfolder.
 
 To package a release: install [Inno Setup 6](https://jrsoftware.org/isinfo.php), then run:
 
@@ -162,7 +166,8 @@ GitHub Release. Versions follow [Semantic Versioning](https://semver.org); see
 | `src/LaunchBoxMonitorPicker.Core` | All the logic: monitor selection, settings, window matching, the launch/exit state machine, display-change journals. No UI and no Win32 calls. |
 | `src/LaunchBoxMonitorPicker.Win32` | P/Invoke wrappers behind Core's interfaces. |
 | `src/LaunchBoxMonitorPicker.App` | WPF tray app, wizard and settings. |
-| `src/LaunchBoxMonitorPicker.LaunchBoxPlugin` | The thin LaunchBox plugin (`IGameLaunchingPlugin`). |
+| `src/LaunchBoxMonitorPicker.LaunchBoxPlugin.Loader` | The file LaunchBox loads from its Plugins folder: a loader that never changes and loads the runtime from the app's folder, reloading it after updates. |
+| `src/LaunchBoxMonitorPicker.LaunchBoxPlugin` | The plugin runtime (`LaunchBoxMonitorPicker.PluginRuntime.dll`): forwards launch events to the app. |
 | `stubs/Unbroken.LaunchBox.Plugins` | Compile-time stand-in for LaunchBox's plugin API (never shipped). |
 | `tests/*` | xUnit tests. Win32 is faked; the real display API is never touched by tests. |
 | `docs/` | [Decision record](docs/decision-launch-detection.md), [known limitations](docs/known-limitations.md), [manual test checklist](docs/manual-test-checklist.md). |

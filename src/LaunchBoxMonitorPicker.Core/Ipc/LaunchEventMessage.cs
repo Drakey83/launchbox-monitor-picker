@@ -59,6 +59,9 @@ public sealed record LaunchEventMessage
 
     public string EmulatorPath { get; init; } = string.Empty;
 
+    /// <summary>Version of the plugin runtime that sent the event (empty from plugins before 0.4.0).</summary>
+    public string PluginVersion { get; init; } = string.Empty;
+
     /// <summary>When the plugin raised the event (UTC).</summary>
     public DateTimeOffset TimestampUtc { get; init; }
 

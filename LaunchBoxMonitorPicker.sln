@@ -25,6 +25,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "LaunchBoxMonitorPicker.Laun
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "LaunchBoxMonitorPicker.Win32.Tests", "tests\LaunchBoxMonitorPicker.Win32.Tests\LaunchBoxMonitorPicker.Win32.Tests.csproj", "{63084681-B77E-4474-BA78-725673A91265}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "LaunchBoxMonitorPicker.LaunchBoxPlugin.Loader", "src\LaunchBoxMonitorPicker.LaunchBoxPlugin.Loader\LaunchBoxMonitorPicker.LaunchBoxPlugin.Loader.csproj", "{79BC41EE-DC3F-4770-A5A0-F4B89BE8C580}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -66,6 +68,10 @@ Global
 		{63084681-B77E-4474-BA78-725673A91265}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{63084681-B77E-4474-BA78-725673A91265}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{63084681-B77E-4474-BA78-725673A91265}.Release|Any CPU.Build.0 = Release|Any CPU
+		{79BC41EE-DC3F-4770-A5A0-F4B89BE8C580}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{79BC41EE-DC3F-4770-A5A0-F4B89BE8C580}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{79BC41EE-DC3F-4770-A5A0-F4B89BE8C580}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{79BC41EE-DC3F-4770-A5A0-F4B89BE8C580}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(NestedProjects) = preSolution
 		{BD314F01-8F13-44AE-8E70-05AB7D5968E1} = {BD5DF624-C8EA-47BA-9AFB-7D04CF519122}
@@ -76,5 +82,6 @@ Global
 		{6BE9791E-4EFE-4B94-8253-6B0D4DCB9780} = {61C498F8-4068-480C-A91C-370DE4C7099C}
 		{CC6A6C51-8E3F-4BCB-B28B-60C3AE70D933} = {61C498F8-4068-480C-A91C-370DE4C7099C}
 		{63084681-B77E-4474-BA78-725673A91265} = {61C498F8-4068-480C-A91C-370DE4C7099C}
+		{79BC41EE-DC3F-4770-A5A0-F4B89BE8C580} = {BD5DF624-C8EA-47BA-9AFB-7D04CF519122}
 	EndGlobalSection
 EndGlobal

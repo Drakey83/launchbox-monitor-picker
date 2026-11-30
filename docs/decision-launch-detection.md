@@ -283,3 +283,28 @@ flip") presentation, where SDL 1.2 OpenGL rendered nothing.
 Verified for the surface, overlay, OpenGL, OpenGL-nb and DirectDraw outputs, and end to end through
 the app with the real eXo launcher: the game fills the CRT over its taskbar, there are zero window
 events off the CRT, and the main display mode is unchanged.
+
+## Addendum 3 (2026-11-30): plugin loader, so updates never wait for LaunchBox to close
+
+LaunchBox locks every DLL in its Plugins folder while it runs, and the app usually runs because
+LaunchBox started it. So after an app update the old plugin stayed active until the user closed
+LaunchBox, waited for the app to copy the new file, and opened LaunchBox again.
+
+| Option | Verdict |
+|---|---|
+| Copy the plugin when LaunchBox closes (0.2.1 to 0.3.1) | Works, but the update only takes effect after a LaunchBox restart, and only if the app is still running when LaunchBox closes. |
+| Shadow-copy the plugin inside the Plugins folder | LaunchBox scans that folder and would load both copies. Rejected. |
+| **Fixed loader in Plugins, runtime in the app folder, loaded from memory** | **Chosen.** |
+
+- `LaunchBoxMonitorPicker.LaunchBoxPlugin.dll` (the loader) is the only file in LaunchBox's Plugins
+  folder. Its version is pinned to 1.0.0 and it builds to the same bytes in every release, so the
+  app never needs to replace it.
+- The loader finds the app through the registry entry the app writes on every start (falling back
+  to the default install folder) and reads `plugin\LaunchBoxMonitorPicker.PluginRuntime.dll` into
+  memory. The file is closed straight away, so the installer can replace it while LaunchBox runs.
+- Each runtime version is loaded into its own `AssemblyLoadContext`. LaunchBox's plugin API resolves
+  to the exact assembly the loader is bound to, so the runtime implements the same interfaces
+  LaunchBox calls.
+- A new version is picked up only in `OnBeforeGameLaunching`, when no launch is in progress (the old
+  version's After/Exited calls have already run). A file that fails to load, for example half
+  written mid-update, leaves the running version in place, and the loader tries again at the next launch.

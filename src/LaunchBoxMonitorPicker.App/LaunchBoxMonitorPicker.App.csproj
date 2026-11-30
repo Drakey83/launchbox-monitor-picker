@@ -40,18 +40,26 @@
 
   <!--
     The LaunchBox plugin is built alongside the app (not referenced by it) and shipped in a
-    "plugin" folder next to the exe, where the plugin installer copies it from.
+    "plugin" folder next to the exe:
+      - LaunchBoxMonitorPicker.LaunchBoxPlugin.dll: the loader, copied into LaunchBox's Plugins folder.
+        Its version is fixed (Version is not passed to it), so it is the same file in every release.
+      - LaunchBoxMonitorPicker.PluginRuntime.dll: the real plugin, which the loader reads from here.
   -->
   <ItemGroup>
+    <ProjectReference Include="..\LaunchBoxMonitorPicker.LaunchBoxPlugin.Loader\LaunchBoxMonitorPicker.LaunchBoxPlugin.Loader.csproj"
+                      ReferenceOutputAssembly="false"
+                      Private="false"
+                      GlobalPropertiesToRemove="RuntimeIdentifier;SelfContained;PublishSingleFile;PublishReadyToRun;Version;VersionPrefix;VersionSuffix" />
     <ProjectReference Include="..\LaunchBoxMonitorPicker.LaunchBoxPlugin\LaunchBoxMonitorPicker.LaunchBoxPlugin.csproj"
                       ReferenceOutputAssembly="false"
                       Private="false"
                       GlobalPropertiesToRemove="RuntimeIdentifier;SelfContained;PublishSingleFile;PublishReadyToRun" />
   </ItemGroup>
 
-  <PropertyGroup>
-    <PluginOutputPath>$(MSBuildThisFileDirectory)..\LaunchBoxMonitorPicker.LaunchBoxPlugin\bin\$(Configuration)\net8.0-windows\LaunchBoxMonitorPicker.LaunchBoxPlugin.dll</PluginOutputPath>
-  </PropertyGroup>
+  <ItemGroup>
+    <PluginFile Include="$(MSBuildThisFileDirectory)..\LaunchBoxMonitorPicker.LaunchBoxPlugin.Loader\bin\$(Configuration)\net8.0-windows\LaunchBoxMonitorPicker.LaunchBoxPlugin.dll" />
+    <PluginFile Include="$(MSBuildThisFileDirectory)..\LaunchBoxMonitorPicker.LaunchBoxPlugin\bin\$(Configuration)\net8.0-windows\LaunchBoxMonitorPicker.PluginRuntime.dll" />
+  </ItemGroup>
 
   <!-- Native window-creation hook (built by build/native.ps1), shipped in hook\x86 and hook\x64. -->
   <ItemGroup>
@@ -69,11 +77,11 @@
   </Target>
 
   <Target Name="CopyLaunchBoxPlugin" AfterTargets="Build">
-    <Copy SourceFiles="$(PluginOutputPath)" DestinationFolder="$(OutDir)plugin" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="@(PluginFile)" DestinationFolder="$(OutDir)plugin" SkipUnchangedFiles="true" />
   </Target>
 
   <Target Name="PublishLaunchBoxPlugin" AfterTargets="Publish">
-    <Copy SourceFiles="$(PluginOutputPath)" DestinationFolder="$(PublishDir)plugin" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="@(PluginFile)" DestinationFolder="$(PublishDir)plugin" SkipUnchangedFiles="true" />
   </Target>
 
 </Project>

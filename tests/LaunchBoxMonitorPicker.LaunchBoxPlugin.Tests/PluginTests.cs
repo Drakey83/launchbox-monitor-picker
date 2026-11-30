@@ -356,7 +356,7 @@ public class StubCompatibilityTests
 
         // Interfaces the plugin implements must have exactly the members the stub declares,
         // otherwise LaunchBox could not load the plugin (unimplemented interface member).
-        foreach (var implemented in typeof(MonitorPickerPlugin).GetInterfaces())
+        foreach (var implemented in typeof(MonitorPickerPlugin).GetInterfaces().Concat(typeof(LaunchBoxMonitorPicker.LaunchBoxPlugin.Loader.MonitorPickerPluginLoader).GetInterfaces()).Distinct())
         {
             var realInterface = real.GetType(implemented.FullName!)!;
             Assert.Equal(

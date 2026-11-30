@@ -6,6 +6,19 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-11-30
+
+### Changed
+
+- **Updating the app now updates the LaunchBox plugin too, without closing LaunchBox.** The file in
+  LaunchBox's Plugins folder is now a small loader that stays the same in every release. It loads
+  the real plugin from the app's own folder into memory, so the file is never locked. After an
+  update, the next game you launch already uses the new plugin, even if LaunchBox stayed open.
+  - This release still has to swap the plugin in LaunchBox's Plugins folder one last time. The app
+    does that by itself the next time you close LaunchBox.
+- The app's log shows which plugin version sent each launch, and the loader keeps its own short
+  log (`plugin-loader.log`) in the same folder.
+
 ## [0.3.1] - 2026-11-29
 
 ### Fixed
@@ -126,7 +139,8 @@ All notable changes to this project are documented here. The format follows
 - Rolling log files in `%APPDATA%\LaunchBoxMonitorPicker\logs`.
 - CI on Windows; an Inno Setup installer and a portable zip on tagged releases.
 
-[Unreleased]: https://github.com/Drakey83/launchbox-monitor-picker/compare/v0.3.1...HEAD
+[Unreleased]: https://github.com/Drakey83/launchbox-monitor-picker/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/Drakey83/launchbox-monitor-picker/releases/tag/v0.4.0
 [0.3.1]: https://github.com/Drakey83/launchbox-monitor-picker/releases/tag/v0.3.1
 [0.3.0]: https://github.com/Drakey83/launchbox-monitor-picker/releases/tag/v0.3.0
 [0.2.2]: https://github.com/Drakey83/launchbox-monitor-picker/releases/tag/v0.2.2
