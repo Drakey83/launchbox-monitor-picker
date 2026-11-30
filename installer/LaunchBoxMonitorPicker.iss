@@ -36,7 +36,9 @@ WizardStyle=modern
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 LicenseFile=..\LICENSE
-CloseApplications=yes
+; Never close other programs. The app exits before an update, and the window hook runs from a
+; private copy (%LOCALAPPDATA%\LaunchBoxMonitorPicker\hook-cache), so nothing else locks these files.
+CloseApplications=no
 
 [Files]
 Source: "{#PublishDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
@@ -62,3 +64,8 @@ Filename: "{cmd}"; Parameters: "/C taskkill /IM {#AppExe} /F"; Flags: runhidden;
 Root: HKCU; Subkey: "Software\LaunchBoxMonitorPicker"; ValueType: string; ValueName: "ExePath"; ValueData: "{app}\{#AppExe}"; Flags: uninsdeletekey
 ; Remove the optional start-with-Windows entry on uninstall (the app creates it only if the user asks).
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "LaunchBoxMonitorPicker"; Flags: uninsdeletevalue
+
+[UninstallDelete]
+; Private copies of the window hook (see WindowCreationGuard). Copies still loaded somewhere are
+; skipped and removed by Windows' temp cleanup or a later install.
+Type: filesandordirs; Name: "{localappdata}\LaunchBoxMonitorPicker\hook-cache"

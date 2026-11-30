@@ -440,7 +440,7 @@ public partial class SettingsWindow : Window
             return;
         }
 
-        ((App)Application.Current).InstallUpdateAndExit(result.InstallerPath);
+        ((App)Application.Current).InstallUpdateAndExit(result.InstallerPath, _availableUpdate.Version);
     }
 
     private void OnOpenReleasePage(object sender, RoutedEventArgs e)

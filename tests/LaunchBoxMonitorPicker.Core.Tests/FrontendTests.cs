@@ -4,6 +4,7 @@ using LaunchBoxMonitorPicker.Core.Monitors;
 using LaunchBoxMonitorPicker.Core.Platform;
 using LaunchBoxMonitorPicker.Core.Settings;
 using LaunchBoxMonitorPicker.Core.Tests.Fakes;
+using LaunchBoxMonitorPicker.Core.Updates;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 
@@ -526,5 +527,28 @@ public sealed class ExoDisplayModeTests : IDisposable
         Assert.Equal(ExoDosBoxMode.NotApplicable, ExoDisplayMode.Get(install));
         Assert.False(ExoDisplayMode.Set(install, ExoDosBoxMode.Windowed));
         Assert.False(Directory.Exists(_dir.Combine("LB", "eXo")));
+    }
+}
+
+public sealed class PendingUpdateTests : IDisposable
+{
+    private readonly TempDir _dir = new();
+
+    public void Dispose() => _dir.Dispose();
+
+    [Fact]
+    public void Failed_update_is_reported_once_and_success_is_recognised()
+    {
+        var file = _dir.Combine("pending-update.txt");
+        Assert.Equal(PendingUpdateOutcome.None, PendingUpdate.Check(file, SemanticVersion.TryParse("0.4.2")).Outcome);
+
+        PendingUpdate.Record(file, SemanticVersion.TryParse("0.4.4")!);
+        var (outcome, expected) = PendingUpdate.Check(file, SemanticVersion.TryParse("0.4.2"));
+        Assert.Equal(PendingUpdateOutcome.Failed, outcome);
+        Assert.Equal("0.4.4", expected!.ToString());
+        Assert.Equal(PendingUpdateOutcome.None, PendingUpdate.Check(file, SemanticVersion.TryParse("0.4.2")).Outcome);
+
+        PendingUpdate.Record(file, SemanticVersion.TryParse("0.4.4")!);
+        Assert.Equal(PendingUpdateOutcome.Installed, PendingUpdate.Check(file, SemanticVersion.TryParse("0.4.4")).Outcome);
     }
 }

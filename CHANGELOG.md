@@ -6,6 +6,18 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.4.4] - 2026-11-30
+
+### Fixed
+
+- **Updates could fail without saying so.** Windows keeps the window hook loaded in programs where
+  it acted (the eXo console window in Windows Terminal), which locked the file in the install folder,
+  so the installer could not replace it and the old version kept running. The hook now runs from a
+  private copy (`%LOCALAPPDATA%\LaunchBoxMonitorPicker\hook-cache`), so the install folder is never
+  locked.
+- The installer no longer tries to close other programs during an update.
+- If an update does not install, the app now says so after it restarts.
+
 ## [0.4.3] - 2026-11-30
 
 ### Fixed
@@ -170,7 +182,8 @@ All notable changes to this project are documented here. The format follows
 - Rolling log files in `%APPDATA%\LaunchBoxMonitorPicker\logs`.
 - CI on Windows; an Inno Setup installer and a portable zip on tagged releases.
 
-[Unreleased]: https://github.com/Drakey83/launchbox-monitor-picker/compare/v0.4.3...HEAD
+[Unreleased]: https://github.com/Drakey83/launchbox-monitor-picker/compare/v0.4.4...HEAD
+[0.4.4]: https://github.com/Drakey83/launchbox-monitor-picker/releases/tag/v0.4.4
 [0.4.3]: https://github.com/Drakey83/launchbox-monitor-picker/releases/tag/v0.4.3
 [0.4.2]: https://github.com/Drakey83/launchbox-monitor-picker/releases/tag/v0.4.2
 [0.4.1]: https://github.com/Drakey83/launchbox-monitor-picker/releases/tag/v0.4.1

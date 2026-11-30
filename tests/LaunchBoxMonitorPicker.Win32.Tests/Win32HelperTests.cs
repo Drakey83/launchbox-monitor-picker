@@ -179,3 +179,70 @@ public class WindowCreationGuardTests
         return dir?.FullName ?? throw new InvalidOperationException("Repository root not found");
     }
 }
+
+public sealed class HookFileCacheTests : IDisposable
+{
+    private readonly string _root = Path.Combine(Path.GetTempPath(), "lbmp-hookcache-" + Guid.NewGuid().ToString("N"));
+
+    public HookFileCacheTests() => Directory.CreateDirectory(_root);
+
+    public void Dispose()
+    {
+        try
+        {
+            Directory.Delete(_root, recursive: true);
+        }
+        catch (IOException)
+        {
+        }
+    }
+
+    private string Source(string content)
+    {
+        var dir = Path.Combine(_root, "install-" + content);
+        foreach (var file in HookFileCache.Files)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(dir, file))!);
+            File.WriteAllText(Path.Combine(dir, file), content + file);
+        }
+
+        return dir;
+    }
+
+    [Fact]
+    public void Runs_from_a_copy_so_the_installed_files_can_be_replaced_while_the_copy_is_loaded()
+    {
+        var cache = Path.Combine(_root, "cache");
+        var source = Source("v1");
+        var run = HookFileCache.Prepare(source, cache);
+        Assert.StartsWith(cache, run, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal("v1" + HookFileCache.Files[0], File.ReadAllText(Path.Combine(run, HookFileCache.Files[0])));
+
+        // The copy is "loaded" (locked); an update still replaces the installed file.
+        using (new FileStream(Path.Combine(run, HookFileCache.Files[0]), FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            File.WriteAllText(Path.Combine(source, HookFileCache.Files[0]), "v2" + HookFileCache.Files[0]);
+            var updated = HookFileCache.Prepare(source, cache);
+            Assert.NotEqual(run, updated);
+            Assert.True(Directory.Exists(run)); // still in use: kept for now
+        }
+
+        // Same files again: same folder, and the old copy is cleaned up once nothing uses it.
+        var again = HookFileCache.Prepare(source, cache);
+        Assert.Equal(again, HookFileCache.Prepare(source, cache));
+        Assert.False(Directory.Exists(run));
+        Assert.Single(Directory.GetDirectories(cache));
+    }
+
+    [Fact]
+    public void A_tampered_copy_is_never_used()
+    {
+        var cache = Path.Combine(_root, "cache");
+        var source = Source("v1");
+        var run = HookFileCache.Prepare(source, cache);
+        File.WriteAllText(Path.Combine(run, HookFileCache.Files[3]), "something else");
+
+        var fresh = HookFileCache.Prepare(source, cache);
+        Assert.Equal("v1" + HookFileCache.Files[3], File.ReadAllText(Path.Combine(fresh, HookFileCache.Files[3])));
+    }
+}

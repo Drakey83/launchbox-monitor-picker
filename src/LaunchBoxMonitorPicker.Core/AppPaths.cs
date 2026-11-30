@@ -23,6 +23,9 @@ public sealed class AppPaths
     /// <summary>Exists while the game monitor is temporarily the primary display.</summary>
     public string PrimaryJournalFile => Path.Combine(Root, "pending-primary-restore.json");
 
+    /// <summary>The version an update is installing, checked at the next start.</summary>
+    public string PendingUpdateFile => Path.Combine(Root, "pending-update.txt");
+
     public static AppPaths ForCurrentUser() =>
         new(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), AppFolderName));
 }

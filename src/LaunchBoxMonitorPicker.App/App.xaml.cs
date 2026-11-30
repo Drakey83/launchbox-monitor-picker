@@ -6,7 +6,9 @@ using LaunchBoxMonitorPicker.Core.Frontend;
 using LaunchBoxMonitorPicker.Core.Ipc;
 using LaunchBoxMonitorPicker.Core.Platform;
 using LaunchBoxMonitorPicker.Core.Routing;
+using LaunchBoxMonitorPicker.Core;
 using LaunchBoxMonitorPicker.Core.Settings;
+using LaunchBoxMonitorPicker.Core.Updates;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
@@ -91,6 +93,7 @@ public partial class App : Application
         _tray.ExitRequested += (_, _) => ExitApplication();
         _tray.CheckForUpdatesRequested += (_, _) => ShowSettings(checkForUpdates: true);
         _tray.Show();
+        CheckPendingUpdate();
 
         if (!settings.Current.SetupCompleted)
         {
@@ -216,6 +219,24 @@ public partial class App : Application
         }
     }
 
+    /// <summary>After an update, tell the user if the installer did not actually replace this version.</summary>
+    private void CheckPendingUpdate()
+    {
+        var (outcome, expected) = PendingUpdate.Check(AppPaths.ForCurrentUser().PendingUpdateFile, SemanticVersion.TryParse(Composition.Version));
+        if (outcome == PendingUpdateOutcome.Installed)
+        {
+            _logger?.LogInformation("Updated to {Version}", expected);
+        }
+        else if (outcome == PendingUpdateOutcome.Failed)
+        {
+            _logger?.LogWarning("The update to {Expected} was not installed; still running {Current}", expected, Composition.Version);
+            _services!.GetRequiredService<INotificationService>().Notify(
+                "Update not installed",
+                $"The update to {expected} did not install, so this is still version {Composition.Version}. Restart Windows, then choose Check for Updates again.",
+                NotificationLevel.Warning);
+        }
+    }
+
     public void ShowSettings() => ShowSettings(checkForUpdates: false);
 
     public void ShowSettings(bool checkForUpdates)
@@ -243,14 +264,25 @@ public partial class App : Application
     /// Runs a downloaded, verified installer silently and exits so it can replace this app. Display
     /// changes are restored first (ShutdownServices). The installer starts the new version when done.
     /// </summary>
-    public void InstallUpdateAndExit(string installerPath)
+    public void InstallUpdateAndExit(string installerPath, SemanticVersion version)
     {
-        _logger?.LogInformation("Installing update from {Path}", installerPath);
+        _logger?.LogInformation("Installing update {Version} from {Path}", version, installerPath);
         try
         {
+            PendingUpdate.Record(AppPaths.ForCurrentUser().PendingUpdateFile, version);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _logger?.LogWarning(ex, "Could not record the pending update");
+        }
+
+        try
+        {
+            // Never close other programs: nothing outside this app holds its files (the hook runs from
+            // a private copy), and this app exits right after starting the installer.
             System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(installerPath)
             {
-                Arguments = "/SILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS",
+                Arguments = "/SILENT /SUPPRESSMSGBOXES /NORESTART /NOCLOSEAPPLICATIONS",
                 UseShellExecute = true,
             });
         }

@@ -87,7 +87,8 @@ internal static class Composition
             sp.GetRequiredService<IWindowCreationGuard>()));
         services.AddSingleton<IWindowCreationGuard>(sp => new WindowCreationGuard(
             Path.Combine(AppContext.BaseDirectory, "hook"),
-            sp.GetRequiredService<ILogger<WindowCreationGuard>>()));
+            sp.GetRequiredService<ILogger<WindowCreationGuard>>(),
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LaunchBoxMonitorPicker", "hook-cache")));
         services.AddSingleton(sp => new PrimaryMonitorSwitcher(
             sp.GetRequiredService<IDisplayTopologyService>(),
             paths.PrimaryJournalFile,

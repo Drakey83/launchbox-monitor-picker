@@ -30,17 +30,41 @@ public sealed class WindowCreationGuard : IWindowCreationGuard, IDisposable
     private static readonly TimeSpan ReadyTimeout = TimeSpan.FromSeconds(3);
 
     private readonly string _hookDirectory;
+    private readonly string? _cacheRoot;
     private readonly ILogger<WindowCreationGuard> _logger;
+    private string? _runDirectory;
     private readonly object _gate = new();
     private MemoryMappedFile? _block;
     private EventWaitHandle? _stop;
     private int _users;
 
     /// <param name="hookDirectory">Folder containing x86\ and x64\ with lbmp_hook.dll and lbmp_hookhost.exe.</param>
-    public WindowCreationGuard(string hookDirectory, ILogger<WindowCreationGuard> logger)
+    /// <param name="logger">Log.</param>
+    /// <param name="cacheRoot">Where the hook runs from (a private copy, see <see cref="HookFileCache"/>); null runs it in place.</param>
+    public WindowCreationGuard(string hookDirectory, ILogger<WindowCreationGuard> logger, string? cacheRoot = null)
     {
         _hookDirectory = hookDirectory;
+        _cacheRoot = cacheRoot;
         _logger = logger;
+    }
+
+    /// <summary>The folder the hook runs from: a private copy, so the installed files are never locked.</summary>
+    private string RunDirectory()
+    {
+        if (_cacheRoot is null)
+        {
+            return _hookDirectory;
+        }
+
+        try
+        {
+            return _runDirectory ??= HookFileCache.Prepare(_hookDirectory, _cacheRoot);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _logger.LogWarning(ex, "Could not copy the window hook to {Dir}; running it from the install folder", _cacheRoot);
+            return _hookDirectory;
+        }
     }
 
     public bool IsAvailable =>
@@ -123,8 +147,9 @@ public sealed class WindowCreationGuard : IWindowCreationGuard, IDisposable
 
     private bool StartHost(string arch, string id)
     {
-        var host = Path.Combine(_hookDirectory, arch, "lbmp_hookhost.exe");
-        var dll = Path.Combine(_hookDirectory, arch, "lbmp_hook.dll");
+        var directory = RunDirectory();
+        var host = Path.Combine(directory, arch, "lbmp_hookhost.exe");
+        var dll = Path.Combine(directory, arch, "lbmp_hook.dll");
         var readyName = $@"Local\LBMP.HookReady.{arch}.{id}";
         using var ready = new EventWaitHandle(false, EventResetMode.ManualReset, readyName);
         var start = new ProcessStartInfo(host) { UseShellExecute = false, CreateNoWindow = true };
