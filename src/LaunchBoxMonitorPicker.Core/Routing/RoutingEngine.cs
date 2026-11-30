@@ -43,6 +43,18 @@ public sealed class RoutingEngine : IDisposable
     private readonly HashSet<GameSession> _primaryHolders = [];
     private readonly IWindowCreationGuard? _creationGuard;
     private readonly HashSet<GameSession> _guardHolders = [];
+
+    /// <summary>Sessions that released the window-creation hook once their game was placed.</summary>
+    private readonly HashSet<GameSession> _guardReleased = [];
+
+    /// <summary>
+    /// How long the window-creation hook stays after the game window is placed. The hook is only needed
+    /// while the game starts: by then the game's process carries the hook DLL, which keeps placing its
+    /// windows. A global hook left installed makes Windows route every input event of programs of the
+    /// other bitness (32-bit DOSBox, for the 64-bit hook) through the hook host, which stalls them:
+    /// DOSBox's sound stuttered while the mouse moved.
+    /// </summary>
+    public static readonly TimeSpan CreationGuardReleaseDelay = TimeSpan.FromSeconds(3);
     private ITimer? _timer;
     private bool _paused;
 
@@ -224,6 +236,8 @@ public sealed class RoutingEngine : IDisposable
             }
         }
 
+        AdjustCreationGuard(sessions);
+
         var ended = sessions.Where(s => s.IsEnded).ToList();
         if (ended.Count == 0)
         {
@@ -264,6 +278,7 @@ public sealed class RoutingEngine : IDisposable
             }
 
             _guardHolders.Clear();
+            _guardReleased.Clear();
         }
 
         lock (_displayGate)
@@ -405,6 +420,7 @@ public sealed class RoutingEngine : IDisposable
     private DisplayHold TakeDisplayHold(GameSession session)
     {
         _modeSwitchedMonitors.Remove(session, out var devicePath);
+        _guardReleased.Remove(session);
         return new DisplayHold(devicePath, _primaryHolders.Remove(session), _guardHolders.Remove(session));
     }
 
@@ -427,6 +443,86 @@ public sealed class RoutingEngine : IDisposable
                 if (hold.Guard)
                 {
                     _creationGuard?.Stop();
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// Removes the window-creation hook a few seconds after a session's game is placed, and installs it
+    /// again if that game's window closes (a new window, possibly from a new process, is expected).
+    /// </summary>
+    private void AdjustCreationGuard(List<GameSession> sessions)
+    {
+        if (_creationGuard is null)
+        {
+            return;
+        }
+
+        var now = _time.GetUtcNow();
+        var release = new List<GameSession>();
+        var reinstall = new List<GameSession>();
+        lock (_gate)
+        {
+            foreach (var session in sessions)
+            {
+                if (session.IsEnded)
+                {
+                    continue;
+                }
+
+                if (session.State == GameSessionState.Placed && now - session.StateEnteredAt >= CreationGuardReleaseDelay && _guardHolders.Remove(session))
+                {
+                    _guardReleased.Add(session);
+                    release.Add(session);
+                }
+                else if (session.State == GameSessionState.WaitingForWindow && _guardReleased.Remove(session))
+                {
+                    reinstall.Add(session);
+                }
+            }
+        }
+
+        foreach (var session in release)
+        {
+            _logger.LogInformation("[{Game}] Game is on the game monitor; removing the window-creation hook (the game keeps placing its own windows)", session.Title);
+            lock (_displayGate)
+            {
+                _creationGuard.Stop();
+            }
+        }
+
+        foreach (var session in reinstall)
+        {
+            var target = session.Plan.Target;
+            if (target is null)
+            {
+                continue;
+            }
+
+            target = _monitors.GetMonitors().FirstOrDefault(m =>
+                string.Equals(m.DevicePath, target.DevicePath, StringComparison.OrdinalIgnoreCase)) ?? target;
+            bool started;
+            lock (_displayGate)
+            {
+                started = _creationGuard.Start(target);
+            }
+
+            _logger.LogInformation("[{Game}] Game window closed; window-creation hook installed again for its next window", session.Title);
+            if (started)
+            {
+                lock (_gate)
+                {
+                    if (!session.IsEnded)
+                    {
+                        _guardHolders.Add(session);
+                        continue;
+                    }
+                }
+
+                lock (_displayGate)
+                {
+                    _creationGuard.Stop();
                 }
             }
         }

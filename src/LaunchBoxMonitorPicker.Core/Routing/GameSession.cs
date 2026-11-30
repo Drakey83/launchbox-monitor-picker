@@ -141,6 +141,9 @@ public sealed class GameSession
 
     public GameSessionState State { get; private set; } = GameSessionState.WaitingForWindow;
 
+    /// <summary>When the session entered its current state.</summary>
+    public DateTimeOffset StateEnteredAt => _stateEnteredAt;
+
     public RoutePlan Plan => _plan;
 
     /// <summary>The window being managed, once found.</summary>

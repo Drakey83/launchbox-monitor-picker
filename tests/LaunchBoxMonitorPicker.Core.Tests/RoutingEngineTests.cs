@@ -495,3 +495,122 @@ public sealed class WindowCreationGuardEngineTests : IDisposable
         Assert.DoesNotContain("Stop", guard2.Calls);
     }
 }
+
+public sealed class WindowCreationGuardReleaseTests : IDisposable
+{
+    private const int LaunchBoxPid = 100;
+    private static readonly DateTimeOffset Start = new(2026, 11, 30, 20, 0, 0, TimeSpan.Zero);
+
+    private readonly TempDir _dir = new();
+    private readonly FakeTimeProvider _time = new(Start);
+    private readonly FakeMonitorService _monitors = new() { Monitors = TestMonitors.FiveMonitorSetup() };
+    private readonly FakeProcessService _processes = new();
+    private readonly FakeWindowService _windows = new();
+    private readonly CountingGuard _guard = new();
+    private readonly RoutingEngine _engine;
+
+    private sealed class CountingGuard : IWindowCreationGuard
+    {
+        public int Installed { get; private set; }
+
+        public List<string> Calls { get; } = [];
+
+        public bool Start(MonitorInfo target)
+        {
+            Installed++;
+            Calls.Add("Start");
+            return true;
+        }
+
+        public void Stop()
+        {
+            Installed--;
+            Calls.Add("Stop");
+        }
+    }
+
+    public WindowCreationGuardReleaseTests()
+    {
+        var settings = new AppSettings { GameMonitor = MonitorRef.From(_monitors.Monitors[2]) };
+        var switcher = new DisplayModeSwitcher(new FakeDisplayModeService(), _monitors, _dir.Combine("journal.json"), NullLogger<DisplayModeSwitcher>.Instance);
+        _engine = new RoutingEngine(() => settings, _monitors, _windows, _processes, switcher, new FakeNotifications(), _time, NullLoggerFactory.Instance, null, null, _guard)
+        {
+            SessionOptionsOverride = new GameSessionOptions
+            {
+                WindowStableFor = TimeSpan.FromMilliseconds(200),
+                ProcessGoneGrace = TimeSpan.FromMilliseconds(500),
+                WindowSearchTimeout = TimeSpan.FromSeconds(20),
+            },
+        };
+        _processes.Add(LaunchBoxPid, 1, @"E:\eXoDOS\eXoDOS\Core\LaunchBox.exe", Start.AddHours(-1));
+    }
+
+    public void Dispose()
+    {
+        _engine.Dispose();
+        _dir.Dispose();
+    }
+
+    private static LaunchEventMessage Message(LaunchEventKind kind) => new()
+    {
+        Kind = kind,
+        LaunchBoxProcessId = LaunchBoxPid,
+        GameId = "qfg1",
+        GameTitle = "Quest for Glory I",
+        Platform = "MS-DOS",
+        TimestampUtc = Start,
+    };
+
+    private void Run(TimeSpan duration)
+    {
+        var end = _time.GetUtcNow() + duration;
+        while (_time.GetUtcNow() < end)
+        {
+            _engine.Tick();
+            _time.Advance(TimeSpan.FromMilliseconds(100));
+        }
+    }
+
+    [Fact]
+    public void Hook_is_removed_once_the_game_is_placed_and_reinstalled_while_a_new_window_is_awaited()
+    {
+        _engine.HandleMessage(Message(LaunchEventKind.BeforeLaunch));
+        _processes.Add(200, LaunchBoxPid, "cmd.exe", Start.AddMilliseconds(50));
+        _processes.Add(300, 200, @"E:\eXo\emulators\dosbox\DOSBox.exe", Start.AddMilliseconds(100));
+        _windows.Add(new WindowInfo { Handle = 0x30, ProcessId = 300, ClassName = "SDL_app", Bounds = new PixelRect(1400, 480, 640, 480), IsVisible = true });
+        _engine.HandleMessage(Message(LaunchEventKind.AfterLaunch));
+
+        // Placed within a second or two; the hook stays for the release delay, then goes.
+        Run(TimeSpan.FromSeconds(2));
+        Assert.Equal(GameSessionState.Placed, Assert.Single(_engine.GetActiveGames()).State);
+        Assert.Equal(1, _guard.Installed);
+        Run(RoutingEngine.CreationGuardReleaseDelay + TimeSpan.FromSeconds(1));
+        Assert.Equal(0, _guard.Installed);
+
+        // The emulator closes its window and starts a new one (another DOSBox from the same batch file).
+        _windows.Remove(0x30);
+        _processes.Kill(300);
+        _processes.Add(301, 200, @"E:\eXo\emulators\dosbox\DOSBox.exe", _time.GetUtcNow());
+        Run(TimeSpan.FromSeconds(1));
+        Assert.Equal(1, _guard.Installed);
+
+        _windows.Add(new WindowInfo { Handle = 0x31, ProcessId = 301, ClassName = "SDL_app", Bounds = new PixelRect(-1024, 617, 640, 480), IsVisible = true });
+        Run(RoutingEngine.CreationGuardReleaseDelay + TimeSpan.FromSeconds(3));
+        Assert.Equal(0, _guard.Installed);
+
+        // Exit never stops a hook that is no longer installed.
+        _engine.HandleMessage(Message(LaunchEventKind.Exited));
+        Run(TimeSpan.FromSeconds(1));
+        Assert.Equal(0, _guard.Installed);
+        Assert.Equal(["Start", "Stop", "Start", "Stop"], _guard.Calls);
+    }
+
+    [Fact]
+    public void Exit_before_placement_stops_the_hook_once()
+    {
+        _engine.HandleMessage(Message(LaunchEventKind.BeforeLaunch));
+        _engine.HandleMessage(Message(LaunchEventKind.Exited));
+        Run(TimeSpan.FromSeconds(1));
+        Assert.Equal(["Start", "Stop"], _guard.Calls);
+    }
+}

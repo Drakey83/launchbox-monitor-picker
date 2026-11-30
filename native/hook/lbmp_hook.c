@@ -343,6 +343,47 @@ static BOOL WINAPI HookMoveWindow(HWND hwnd, int x, int y, int cx, int cy, BOOL 
     return RealMoveWindow(hwnd, x, y, cx, cy, repaint);
 }
 
+/* ---------------------------------------------------------------- window creation (IAT) */
+
+/* Where a new top-level window of the game is created: on the game monitor, shrunk to fit. Used by
+   the CBT hook and by the CreateWindowEx redirection below. */
+static void PlaceNewWindow(DWORD style, HWND parent, int *x, int *y, int *cx, int *cy)
+{
+    int px, py, pcx, pcy;
+    if ((style & WS_CHILD) || parent == HWND_MESSAGE) return;
+    px = *x == CW_USEDEFAULT ? g_target.left : *x;
+    py = *y == CW_USEDEFAULT ? g_target.top : *y;
+    pcx = *cx == CW_USEDEFAULT ? TargetWidth() * 3 / 4 : *cx;
+    pcy = *cy == CW_USEDEFAULT ? TargetHeight() * 3 / 4 : *cy;
+    /* Windows created at 0x0 and sized later (SDL does this) are placed at the monitor's corner. */
+    if (pcx <= 0 || pcy <= 0) { px = g_target.left; py = g_target.top; }
+    else FitToTarget(&px, &py, &pcx, &pcy);
+    *x = px; *y = py;
+    if (*cx == CW_USEDEFAULT || *cx > pcx) *cx = pcx;
+    if (*cy == CW_USEDEFAULT || *cy > pcy) *cy = pcy;
+}
+
+/* Once the game's process has this DLL, it places its own new windows: the app removes the global
+   hook as soon as the game is on the game monitor (a global hook makes Windows route every input
+   event of programs of the other bitness through the hook host, which stalls them, for example
+   32-bit DOSBox's audio), and windows the game creates later still open on the game monitor. */
+typedef HWND (WINAPI *CreateWindowExA_t)(DWORD, LPCSTR, LPCSTR, DWORD, int, int, int, int, HWND, HMENU, HINSTANCE, LPVOID);
+typedef HWND (WINAPI *CreateWindowExW_t)(DWORD, LPCWSTR, LPCWSTR, DWORD, int, int, int, int, HWND, HMENU, HINSTANCE, LPVOID);
+static CreateWindowExA_t RealCreateWindowExA;
+static CreateWindowExW_t RealCreateWindowExW;
+
+static HWND WINAPI HookCreateWindowExA(DWORD ex, LPCSTR cls, LPCSTR name, DWORD style, int x, int y, int cx, int cy, HWND parent, HMENU menu, HINSTANCE inst, LPVOID param)
+{
+    PlaceNewWindow(style, parent, &x, &y, &cx, &cy);
+    return RealCreateWindowExA(ex, cls, name, style, x, y, cx, cy, parent, menu, inst, param);
+}
+
+static HWND WINAPI HookCreateWindowExW(DWORD ex, LPCWSTR cls, LPCWSTR name, DWORD style, int x, int y, int cx, int cy, HWND parent, HMENU menu, HINSTANCE inst, LPVOID param)
+{
+    PlaceNewWindow(style, parent, &x, &y, &cx, &cy);
+    return RealCreateWindowExW(ex, cls, name, style, x, y, cx, cy, parent, menu, inst, param);
+}
+
 /* ---------------------------------------------------------------- SDL 1.2 fullscreen -> borderless window */
 
 /* SDL 1.2's fullscreen is built for the primary display only: redirected to another monitor, OpenGL
@@ -463,6 +504,8 @@ static void RedirectDisplayModes(void)
         { "GetSystemMetrics", (void *)HookGetSystemMetrics },
         { "SetWindowPos", (void *)HookSetWindowPos },
         { "MoveWindow", (void *)HookMoveWindow },
+        { "CreateWindowExA", (void *)HookCreateWindowExA },
+        { "CreateWindowExW", (void *)HookCreateWindowExW },
     };
     HMODULE user32 = GetModuleHandleW(L"user32.dll");
     HMODULE self = NULL;
@@ -483,7 +526,10 @@ static void RedirectDisplayModes(void)
     }
     RealSetWindowPos = (SetWindowPos_t)GetProcAddress(user32, "SetWindowPos");
     RealMoveWindow = (MoveWindow_t)GetProcAddress(user32, "MoveWindow");
-    if (!RealChangeExA || !RealChangeExW || !RealEnumA || !RealEnumW || !RealSetWindowPos || !RealMoveWindow) return;
+    RealCreateWindowExA = (CreateWindowExA_t)GetProcAddress(user32, "CreateWindowExA");
+    RealCreateWindowExW = (CreateWindowExW_t)GetProcAddress(user32, "CreateWindowExW");
+    if (!RealChangeExA || !RealChangeExW || !RealEnumA || !RealEnumW || !RealSetWindowPos || !RealMoveWindow
+        || !RealCreateWindowExA || !RealCreateWindowExW) return;
 
     enumModules = (EnumModules_t)GetProcAddress(kernel, "K32EnumProcessModules");
     if (enumModules == NULL || !enumModules(GetCurrentProcess(), modules, sizeof(modules), &needed)) return;
@@ -526,21 +572,10 @@ LRESULT CALLBACK LbmpCbtProc(int code, WPARAM wParam, LPARAM lParam)
 
         if (InterlockedExchange(&patched, 1) == 0) RedirectDisplayModes();
 
-        if (!(cs->style & WS_CHILD) && cs->hwndParent != HWND_MESSAGE)
-        {
-            int x = cs->x == CW_USEDEFAULT ? g_target.left : cs->x;
-            int y = cs->y == CW_USEDEFAULT ? g_target.top : cs->y;
-            int cx = cs->cx == CW_USEDEFAULT ? TargetWidth() * 3 / 4 : cs->cx;
-            int cy = cs->cy == CW_USEDEFAULT ? TargetHeight() * 3 / 4 : cs->cy;
-            /* Windows created at 0x0 and sized later (SDL does this) are placed at the monitor's corner. */
-            if (cx <= 0 || cy <= 0) { x = g_target.left; y = g_target.top; }
-            else FitToTarget(&x, &y, &cx, &cy);
-            cs->x = x; cs->y = y;
-            if (cs->cx == CW_USEDEFAULT || cs->cx > cx) cs->cx = cx;
-            if (cs->cy == CW_USEDEFAULT || cs->cy > cy) cs->cy = cy;
-            (void)hwnd;
-
-        }
+        int x = cs->x, y = cs->y, cx = cs->cx, cy = cs->cy;
+        PlaceNewWindow((DWORD)cs->style, cs->hwndParent, &x, &y, &cx, &cy);
+        cs->x = x; cs->y = y; cs->cx = cx; cs->cy = cy;
+        (void)hwnd;
     }
 
     return CallNextHookEx(NULL, code, wParam, lParam);

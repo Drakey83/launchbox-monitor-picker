@@ -6,6 +6,23 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.4.3] - 2026-11-30
+
+### Fixed
+
+- **Stuttering sound in DOSBox games while playing.** The window-creation hook stayed installed for
+  the whole game. eXo's DOSBox is 32-bit, and Windows sends every mouse and keyboard event of a
+  32-bit program through the 64-bit hook's process (and the other way round), which held DOSBox up
+  while you played. The hook is now removed 3 seconds after the game is on the game monitor. The game
+  keeps placing its own windows on the game monitor without it, and the hook comes back if the
+  game's window closes and a new one is expected.
+- **The game monitor's taskbar showing over fullscreen games** (Quest for Glory I). DOSBox makes its
+  window "not topmost" whenever the game changes video mode; it now stays above the taskbar.
+
+### Changed
+
+- The README says openly that the app is written with AI help.
+
 ## [0.4.2] - 2026-11-30
 
 ### Fixed
@@ -153,7 +170,8 @@ All notable changes to this project are documented here. The format follows
 - Rolling log files in `%APPDATA%\LaunchBoxMonitorPicker\logs`.
 - CI on Windows; an Inno Setup installer and a portable zip on tagged releases.
 
-[Unreleased]: https://github.com/Drakey83/launchbox-monitor-picker/compare/v0.4.2...HEAD
+[Unreleased]: https://github.com/Drakey83/launchbox-monitor-picker/compare/v0.4.3...HEAD
+[0.4.3]: https://github.com/Drakey83/launchbox-monitor-picker/releases/tag/v0.4.3
 [0.4.2]: https://github.com/Drakey83/launchbox-monitor-picker/releases/tag/v0.4.2
 [0.4.1]: https://github.com/Drakey83/launchbox-monitor-picker/releases/tag/v0.4.1
 [0.4.0]: https://github.com/Drakey83/launchbox-monitor-picker/releases/tag/v0.4.0
