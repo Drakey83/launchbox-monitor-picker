@@ -6,6 +6,15 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.4.7] - 2026-11-30
+
+### Added
+
+- `game-timing.log` also records where a DOSBox game loses time, every 10 seconds: how often the
+  emulator checks for input (about 1000 times a second when healthy), its stalls over 20 ms, sleeps
+  that overran, waits for the sound lock, and on the sound side the buffers delivered, dropouts
+  (silence right after sound) and late buffers. Measurements only; the game is not changed.
+
 ## [0.4.6] - 2026-11-30
 
 ### Fixed
@@ -207,7 +216,8 @@ All notable changes to this project are documented here. The format follows
 - Rolling log files in `%APPDATA%\LaunchBoxMonitorPicker\logs`.
 - CI on Windows; an Inno Setup installer and a portable zip on tagged releases.
 
-[Unreleased]: https://github.com/Drakey83/launchbox-monitor-picker/compare/v0.4.6...HEAD
+[Unreleased]: https://github.com/Drakey83/launchbox-monitor-picker/compare/v0.4.7...HEAD
+[0.4.7]: https://github.com/Drakey83/launchbox-monitor-picker/releases/tag/v0.4.7
 [0.4.6]: https://github.com/Drakey83/launchbox-monitor-picker/releases/tag/v0.4.6
 [0.4.5]: https://github.com/Drakey83/launchbox-monitor-picker/releases/tag/v0.4.5
 [0.4.4]: https://github.com/Drakey83/launchbox-monitor-picker/releases/tag/v0.4.4

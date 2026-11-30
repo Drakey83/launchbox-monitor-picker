@@ -415,6 +415,22 @@ static void TurnVsyncOff(void)
     InterlockedExchange(&g_vsyncOffResult, swapInterval != NULL && swapInterval(0) ? 1 : 0);
 }
 
+static void AppendTimingLog(const WCHAR *line)
+{
+    WCHAR path[MAX_PATH];
+    char utf8[1200];
+    HANDLE file;
+    DWORD length, written;
+    if (!GetEnvironmentVariableW(L"APPDATA", path, MAX_PATH - 80)) return;
+    lstrcatW(path, L"\\LaunchBoxMonitorPicker\\logs\\game-timing.log");
+    length = (DWORD)WideCharToMultiByte(CP_UTF8, 0, line, -1, utf8, sizeof(utf8), NULL, NULL);
+    if (length == 0) return;
+    file = CreateFileW(path, FILE_APPEND_DATA, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (file == INVALID_HANDLE_VALUE) return;
+    WriteFile(file, utf8, length - 1, &written, NULL);
+    CloseHandle(file);
+}
+
 static void WriteTimingLine(double seconds)
 {
     WCHAR path[MAX_PATH], line[400];
@@ -447,7 +463,8 @@ static void __cdecl HookSdlGlSwapBuffers(void)
     RealSdlGlSwapBuffers();
     QueryPerformanceCounter(&after);
 
-    if (g_freq.QuadPart == 0) { QueryPerformanceFrequency(&g_freq); g_windowStart = before; g_lastFrame = before; return; }
+    if (g_freq.QuadPart == 0) QueryPerformanceFrequency(&g_freq);
+    if (g_lastFrame.QuadPart == 0) { g_windowStart = before; g_lastFrame = before; return; }
     gapMs = (before.QuadPart - g_lastFrame.QuadPart) * 1000.0 / g_freq.QuadPart;
     waitMs = (after.QuadPart - before.QuadPart) * 1000.0 / g_freq.QuadPart;
     g_lastFrame = before;
@@ -463,6 +480,156 @@ static void __cdecl HookSdlGlSwapBuffers(void)
         WriteTimingLine(windowSeconds);
         g_windowStart = after; g_frames = 0; g_hitches = 0; g_worstGapMs = 0; g_waitMs = 0; g_worstWaitMs = 0;
     }
+}
+
+/* ---------------------------------------------------------------- DOSBox emulation timing (diagnostics) */
+
+/* Where does DOSBox lose time? Its emulation thread checks for input (SDL_PollEvent) about once per
+   emulated millisecond, sleeps with SDL_Delay when it is ahead, and takes the sound lock
+   (SDL_LockAudio) to hand samples to the sound thread. The sound thread asks for a buffer every few
+   milliseconds; a silent buffer right after sound means the emulator did not keep up (a dropout).
+   Every 10 seconds one line goes to game-timing.log. Measurements only: nothing is changed. */
+typedef int (__cdecl *SDL_PollEvent_t)(void *);
+typedef void (__cdecl *SDL_Delay_t)(unsigned int);
+typedef void (__cdecl *SDL_LockAudio_t)(void);
+typedef void (__cdecl *SDL_AudioCallback_t)(void *, unsigned char *, int);
+typedef int (__cdecl *SDL_OpenAudio_t)(void *, void *);
+typedef struct
+{
+    int freq;
+    unsigned short format;
+    unsigned char channels, silence;
+    unsigned short samples, padding;
+    unsigned int size;
+    SDL_AudioCallback_t callback;
+    void *userdata;
+} SdlAudioSpec;
+
+static SDL_PollEvent_t RealSdlPollEvent;
+static SDL_Delay_t RealSdlDelay;
+static SDL_LockAudio_t RealSdlLockAudio;
+static SDL_OpenAudio_t RealSdlOpenAudio;
+static SDL_AudioCallback_t g_gameAudioCallback;
+static int g_audioFreq, g_audioSamples;
+
+/* Emulation thread. */
+static LARGE_INTEGER g_lastPoll, g_emuWindowStart;
+static LONG g_polls, g_stalls, g_lateSleeps, g_lockWaits;
+static double g_worstStallMs, g_worstSleepOverMs, g_worstLockMs;
+
+/* Sound thread. */
+static LARGE_INTEGER g_lastCallback;
+static volatile LONG g_callbacks, g_dropouts, g_lateCallbacks, g_worstCallbackGapMs, g_worstCallbackMs;
+static BOOL g_lastBufferHadSound;
+
+static double ElapsedMs(LONGLONG ticks) { return ticks * 1000.0 / g_freq.QuadPart; }
+
+static void WriteEmulationLine(double seconds)
+{
+    WCHAR line[700];
+    SYSTEMTIME now;
+    GetLocalTime(&now);
+    wsprintfW(line, L"%04d-%02d-%02d %02d:%02d:%02d pid %lu: emulation: input checks %d/s, stalls over 20 ms: %ld (worst %d ms), sleeps late by over 5 ms: %ld (worst %d ms), sound-lock waits over 2 ms: %ld (worst %d ms) | sound: %ld buffers (%d samples @ %d Hz), dropouts: %ld, late buffers: %ld, worst gap %ld ms, worst fill %ld ms\r\n",
+        now.wYear, now.wMonth, now.wDay, now.wHour, now.wMinute, now.wSecond, GetCurrentProcessId(),
+        (int)(g_polls / seconds + 0.5), g_stalls, (int)(g_worstStallMs + 0.5), g_lateSleeps, (int)(g_worstSleepOverMs + 0.5),
+        g_lockWaits, (int)(g_worstLockMs + 0.5),
+        g_callbacks, g_audioSamples, g_audioFreq, g_dropouts, g_lateCallbacks, g_worstCallbackGapMs, g_worstCallbackMs);
+    AppendTimingLog(line);
+    g_polls = 0; g_stalls = 0; g_lateSleeps = 0; g_lockWaits = 0;
+    g_worstStallMs = 0; g_worstSleepOverMs = 0; g_worstLockMs = 0;
+    InterlockedExchange(&g_callbacks, 0); InterlockedExchange(&g_dropouts, 0); InterlockedExchange(&g_lateCallbacks, 0);
+    InterlockedExchange(&g_worstCallbackGapMs, 0); InterlockedExchange(&g_worstCallbackMs, 0);
+}
+
+static int __cdecl HookSdlPollEvent(void *event)
+{
+    LARGE_INTEGER now;
+    QueryPerformanceCounter(&now);
+    if (g_freq.QuadPart == 0) QueryPerformanceFrequency(&g_freq);
+    if (g_lastPoll.QuadPart == 0) g_emuWindowStart = now;
+    else
+    {
+        double gap = ElapsedMs(now.QuadPart - g_lastPoll.QuadPart);
+        g_polls++;
+        if (gap > 20.0) g_stalls++;
+        if (gap > g_worstStallMs) g_worstStallMs = gap;
+    }
+    g_lastPoll = now;
+    if (ElapsedMs(now.QuadPart - g_emuWindowStart.QuadPart) >= 10000.0)
+    {
+        WriteEmulationLine(ElapsedMs(now.QuadPart - g_emuWindowStart.QuadPart) / 1000.0);
+        g_emuWindowStart = now;
+    }
+    return RealSdlPollEvent(event);
+}
+
+static void __cdecl HookSdlDelay(unsigned int ms)
+{
+    LARGE_INTEGER before, after;
+    double over;
+    QueryPerformanceCounter(&before);
+    RealSdlDelay(ms);
+    QueryPerformanceCounter(&after);
+    if (g_freq.QuadPart == 0) return;
+    over = ElapsedMs(after.QuadPart - before.QuadPart) - ms;
+    if (over > 5.0) g_lateSleeps++;
+    if (over > g_worstSleepOverMs) g_worstSleepOverMs = over;
+}
+
+static void __cdecl HookSdlLockAudio(void)
+{
+    LARGE_INTEGER before, after;
+    double waited;
+    QueryPerformanceCounter(&before);
+    RealSdlLockAudio();
+    QueryPerformanceCounter(&after);
+    if (g_freq.QuadPart == 0) return;
+    waited = ElapsedMs(after.QuadPart - before.QuadPart);
+    if (waited > 2.0) g_lockWaits++;
+    if (waited > g_worstLockMs) g_worstLockMs = waited;
+}
+
+static void __cdecl AudioCallbackProbe(void *userdata, unsigned char *stream, int length)
+{
+    LARGE_INTEGER before, after, freq;
+    int i;
+    BOOL sound = FALSE;
+    QueryPerformanceFrequency(&freq);
+    QueryPerformanceCounter(&before);
+    g_gameAudioCallback(userdata, stream, length);
+    QueryPerformanceCounter(&after);
+
+    for (i = 0; i < length; i++) if (stream[i] != 0) { sound = TRUE; break; }
+    if (!sound && g_lastBufferHadSound) InterlockedIncrement(&g_dropouts);
+    g_lastBufferHadSound = sound;
+    InterlockedIncrement(&g_callbacks);
+    {
+        LONG fillMs = (LONG)((after.QuadPart - before.QuadPart) * 1000 / freq.QuadPart);
+        if (fillMs > g_worstCallbackMs) InterlockedExchange(&g_worstCallbackMs, fillMs);
+        if (g_lastCallback.QuadPart != 0 && g_audioFreq > 0)
+        {
+            LONG gapMs = (LONG)((before.QuadPart - g_lastCallback.QuadPart) * 1000 / freq.QuadPart);
+            LONG expectedMs = g_audioSamples * 1000 / g_audioFreq;
+            if (gapMs > 2 * expectedMs + 5) InterlockedIncrement(&g_lateCallbacks);
+            if (gapMs > g_worstCallbackGapMs) InterlockedExchange(&g_worstCallbackGapMs, gapMs);
+        }
+    }
+    g_lastCallback = before;
+}
+
+static int __cdecl HookSdlOpenAudio(void *desired, void *obtained)
+{
+    SdlAudioSpec *spec = (SdlAudioSpec *)desired;
+    int result;
+    if (spec != NULL && spec->callback != NULL && spec->callback != AudioCallbackProbe)
+    {
+        g_gameAudioCallback = spec->callback;
+        spec->callback = AudioCallbackProbe;
+    }
+    result = RealSdlOpenAudio(desired, obtained);
+    spec = obtained != NULL ? (SdlAudioSpec *)obtained : (SdlAudioSpec *)desired;
+    if (spec != NULL) { g_audioFreq = spec->freq; g_audioSamples = spec->samples; }
+    return result;
 }
 
 /* ---------------------------------------------------------------- SDL 1.2 fullscreen -> borderless window */
@@ -569,14 +736,17 @@ static void PatchModuleImports(HMODULE module, const char *fromDll, const Redire
 
 static void PatchModule(HMODULE module, const Redirect *redirects, int count)
 {
-    static const Redirect sdl[] =
-    {
-        { "SDL_SetVideoMode", (void *)HookSdlSetVideoMode },
-        { "SDL_GL_SwapBuffers", (void *)HookSdlGlSwapBuffers },
-    };
+    Redirect sdl[6];
+    int n = 0;
     PatchModuleImports(module, "user32.dll", redirects, count);
-    if (RealSdlSetVideoMode != NULL && RealSdlGlSwapBuffers != NULL) PatchModuleImports(module, "SDL.dll", sdl, 2);
-    else if (RealSdlSetVideoMode != NULL) PatchModuleImports(module, "SDL.dll", sdl, 1);
+    if (RealSdlSetVideoMode == NULL) return;
+    sdl[n].name = "SDL_SetVideoMode"; sdl[n++].hook = (void *)HookSdlSetVideoMode;
+    if (RealSdlGlSwapBuffers != NULL) { sdl[n].name = "SDL_GL_SwapBuffers"; sdl[n++].hook = (void *)HookSdlGlSwapBuffers; }
+    if (RealSdlPollEvent != NULL) { sdl[n].name = "SDL_PollEvent"; sdl[n++].hook = (void *)HookSdlPollEvent; }
+    if (RealSdlDelay != NULL) { sdl[n].name = "SDL_Delay"; sdl[n++].hook = (void *)HookSdlDelay; }
+    if (RealSdlLockAudio != NULL) { sdl[n].name = "SDL_LockAudio"; sdl[n++].hook = (void *)HookSdlLockAudio; }
+    if (RealSdlOpenAudio != NULL) { sdl[n].name = "SDL_OpenAudio"; sdl[n++].hook = (void *)HookSdlOpenAudio; }
+    PatchModuleImports(module, "SDL.dll", sdl, n);
 }
 
 /* Patches every module already loaded in the process (the emulator and SDL.dll are loaded before
@@ -613,7 +783,14 @@ static void RedirectDisplayModes(void)
     {
         HMODULE sdl = GetModuleHandleW(L"SDL.dll");
         if (sdl != NULL) RealSdlSetVideoMode = (SDL_SetVideoMode_t)GetProcAddress(sdl, "SDL_SetVideoMode");
-        if (sdl != NULL) RealSdlGlSwapBuffers = (SDL_GL_SwapBuffers_t)GetProcAddress(sdl, "SDL_GL_SwapBuffers");
+        if (sdl != NULL)
+        {
+            RealSdlGlSwapBuffers = (SDL_GL_SwapBuffers_t)GetProcAddress(sdl, "SDL_GL_SwapBuffers");
+            RealSdlPollEvent = (SDL_PollEvent_t)GetProcAddress(sdl, "SDL_PollEvent");
+            RealSdlDelay = (SDL_Delay_t)GetProcAddress(sdl, "SDL_Delay");
+            RealSdlLockAudio = (SDL_LockAudio_t)GetProcAddress(sdl, "SDL_LockAudio");
+            RealSdlOpenAudio = (SDL_OpenAudio_t)GetProcAddress(sdl, "SDL_OpenAudio");
+        }
     }
     RealSetWindowPos = (SetWindowPos_t)GetProcAddress(user32, "SetWindowPos");
     RealMoveWindow = (MoveWindow_t)GetProcAddress(user32, "MoveWindow");
