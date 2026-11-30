@@ -16,13 +16,39 @@ public sealed class Win32MonitorService : IMonitorService
 {
     private readonly ILogger<Win32MonitorService> _logger;
 
+    /// <summary>A full scan at most every 5 minutes while nothing changes; see <see cref="MonitorSnapshotCache"/>.</summary>
+    private readonly MonitorSnapshotCache _cache = new(TimeSpan.FromMinutes(5));
+
     public Win32MonitorService(ILogger<Win32MonitorService> logger) => _logger = logger;
 
+    /// <summary>
+    /// The monitors, from the last full scan while the layout is unchanged. Callers can call this as
+    /// often as they like (the routing engine does, several times a second while a game runs).
+    /// </summary>
     public IReadOnlyList<MonitorInfo> GetMonitors()
     {
         try
         {
             var raw = EnumerateDesktopMonitors();
+            return _cache.Get(Signature(raw), () => Scan(raw));
+        }
+        catch (Exception ex) when (ex is ExternalException or EntryPointNotFoundException or DllNotFoundException)
+        {
+            _logger.LogError(ex, "Monitor enumeration failed");
+            return [];
+        }
+    }
+
+    /// <summary>
+    /// Cheap description of the desktop layout: each monitor's position, work area, primary flag and
+    /// current mode. Any change (monitor added, moved, resolution or refresh changed) changes it.
+    /// </summary>
+    internal static string Signature(IReadOnlyList<RawMonitor> raw) =>
+        string.Join(';', raw.Select(m => $"{m.GdiDeviceName}={m.Bounds}/{m.WorkArea}/{m.IsPrimary}/{CurrentMode(m.GdiDeviceName)}"));
+
+    private IReadOnlyList<MonitorInfo> Scan(List<RawMonitor> raw)
+    {
+        {
             var targets = QueryDisplayConfigTargets();
             foreach (var monitor in raw.Where(m => !targets.ContainsKey(m.GdiDeviceName)))
             {
@@ -34,11 +60,6 @@ public sealed class Win32MonitorService : IMonitorService
             }
 
             return MonitorAssembler.Build(raw, targets, EnumerateModes, CurrentMode);
-        }
-        catch (Exception ex) when (ex is ExternalException or EntryPointNotFoundException or DllNotFoundException)
-        {
-            _logger.LogError(ex, "Monitor enumeration failed");
-            return [];
         }
     }
 

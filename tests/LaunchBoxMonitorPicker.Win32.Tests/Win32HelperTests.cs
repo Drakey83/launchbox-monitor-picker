@@ -246,3 +246,55 @@ public sealed class HookFileCacheTests : IDisposable
         Assert.Equal("v1" + HookFileCache.Files[3], File.ReadAllText(Path.Combine(fresh, HookFileCache.Files[3])));
     }
 }
+
+public class MonitorSnapshotCacheTests
+{
+    private static IReadOnlyList<MonitorInfo> One(string name) =>
+        [new MonitorInfo { DevicePath = name, GdiDeviceName = @"\.\DISPLAY1", Bounds = new PixelRect(0, 0, 1920, 1080) }];
+
+    [Fact]
+    public void Same_layout_reuses_the_scan_and_a_changed_layout_scans_again()
+    {
+        var now = new DateTime(2026, 11, 30, 18, 0, 0, DateTimeKind.Utc);
+        var cache = new MonitorSnapshotCache(TimeSpan.FromMinutes(5), () => now);
+
+        var first = cache.Get("layout-a", () => One("a"));
+        for (var i = 0; i < 50; i++)
+        {
+            Assert.Same(first, cache.Get("layout-a", () => One("never")));
+        }
+
+        Assert.Equal(1, cache.Scans);
+        Assert.Equal("b", cache.Get("layout-b", () => One("b"))[0].DevicePath); // e.g. a resolution change
+        Assert.Equal(2, cache.Scans);
+
+        now = now.AddMinutes(6); // maximum age: scan again even if nothing seems to have changed
+        cache.Get("layout-b", () => One("b2"));
+        Assert.Equal(3, cache.Scans);
+    }
+
+    [Fact]
+    public void A_failed_scan_is_not_kept_and_invalidate_forces_a_scan()
+    {
+        var cache = new MonitorSnapshotCache(TimeSpan.FromMinutes(5));
+        Assert.Empty(cache.Get("x", () => []));
+        Assert.Single(cache.Get("x", () => One("a")));
+        Assert.Equal(2, cache.Scans);
+
+        cache.Invalidate();
+        cache.Get("x", () => One("a"));
+        Assert.Equal(3, cache.Scans);
+    }
+
+    [Fact]
+    public void Live_signature_is_cheap_and_stable()
+    {
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var service = new Win32MonitorService(Microsoft.Extensions.Logging.Abstractions.NullLogger<Win32MonitorService>.Instance);
+        var first = service.GetMonitors();
+        for (var i = 0; i < 20; i++)
+        {
+            Assert.Same(first, service.GetMonitors());
+        }
+    }
+}

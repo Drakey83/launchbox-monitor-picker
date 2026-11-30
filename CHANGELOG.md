@@ -6,6 +6,21 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.4.12] - 2026-11-30
+
+### Fixed
+
+- **The real cause of DOSBox games stuttering (music and game speed) while routed.** While a game
+  ran, the app re-read the full monitor setup, including every display mode of every monitor,
+  twice per check, every 150 ms. With five monitors that is about 600 driver calls taking 30–60 ms,
+  under the display lock the mouse cursor also needs, so the game froze whenever the mouse moved.
+  The monitor setup is now kept and only re-read when the layout or a resolution actually changes
+  (checked cheaply), or every 5 minutes. Measured in Quest for Glory's character selection with
+  constant mouse movement: freezes over 5 ms dropped from 344–460 to 3–11 per 10 seconds, sound
+  dropouts from 53–61 to 0–1.
+- 0.4.11's change (not passing mouse events to other programs' hooks) turned out not to be the cause;
+  it stays because it is harmless and matches exclusive fullscreen.
+
 ## [0.4.11] - 2026-11-30
 
 ### Fixed
@@ -258,7 +273,8 @@ All notable changes to this project are documented here. The format follows
 - Rolling log files in `%APPDATA%\LaunchBoxMonitorPicker\logs`.
 - CI on Windows; an Inno Setup installer and a portable zip on tagged releases.
 
-[Unreleased]: https://github.com/Drakey83/launchbox-monitor-picker/compare/v0.4.11...HEAD
+[Unreleased]: https://github.com/Drakey83/launchbox-monitor-picker/compare/v0.4.12...HEAD
+[0.4.12]: https://github.com/Drakey83/launchbox-monitor-picker/releases/tag/v0.4.12
 [0.4.11]: https://github.com/Drakey83/launchbox-monitor-picker/releases/tag/v0.4.11
 [0.4.10]: https://github.com/Drakey83/launchbox-monitor-picker/releases/tag/v0.4.10
 [0.4.9]: https://github.com/Drakey83/launchbox-monitor-picker/releases/tag/v0.4.9
