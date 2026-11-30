@@ -384,6 +384,87 @@ static HWND WINAPI HookCreateWindowExW(DWORD ex, LPCWSTR cls, LPCWSTR name, DWOR
     return RealCreateWindowExW(ex, cls, name, style, x, y, cx, cy, parent, menu, inst, param);
 }
 
+/* ---------------------------------------------------------------- SDL 1.2 OpenGL: vsync and frame timing */
+
+/* DOSBox emulates, mixes its sound and draws on one thread. With vsync on, every SDL_GL_SwapBuffers
+   waits for the monitor's next refresh (up to ~12 ms at 85 Hz), which holds up emulation and sound:
+   with eXo's small sound buffers that is heard as stutter and seen as hitching. The window is always
+   composed by Windows (see the one-pixel rule below), so turning vsync off cannot tear.
+
+   The frame timing of the game is also written to game-timing.log in the app's log folder every
+   10 seconds (frames, worst gap between frames, gaps over 25 ms, time spent waiting in SwapBuffers),
+   so hitches can be measured instead of guessed. */
+typedef void (__cdecl *SDL_GL_SwapBuffers_t)(void);
+typedef BOOL (WINAPI *wglSwapIntervalEXT_t)(int);
+typedef PROC (WINAPI *wglGetProcAddress_t)(LPCSTR);
+static SDL_GL_SwapBuffers_t RealSdlGlSwapBuffers;
+static LONG g_vsyncOffResult = -1; /* -1 not tried, 0 failed, 1 done */
+
+static LARGE_INTEGER g_freq, g_lastFrame, g_windowStart;
+static LONG g_frames, g_hitches;
+static double g_worstGapMs, g_waitMs, g_worstWaitMs;
+
+static void TurnVsyncOff(void)
+{
+    HMODULE gl = GetModuleHandleW(L"opengl32.dll");
+    wglGetProcAddress_t getProc;
+    wglSwapIntervalEXT_t swapInterval;
+    if (gl == NULL) return;
+    getProc = (wglGetProcAddress_t)GetProcAddress(gl, "wglGetProcAddress");
+    swapInterval = getProc != NULL ? (wglSwapIntervalEXT_t)getProc("wglSwapIntervalEXT") : NULL;
+    InterlockedExchange(&g_vsyncOffResult, swapInterval != NULL && swapInterval(0) ? 1 : 0);
+}
+
+static void WriteTimingLine(double seconds)
+{
+    WCHAR path[MAX_PATH], line[400];
+    char utf8[800];
+    HANDLE file;
+    DWORD length, written;
+    SYSTEMTIME now;
+    if (!GetEnvironmentVariableW(L"APPDATA", path, MAX_PATH - 80)) return;
+    lstrcatW(path, L"\\LaunchBoxMonitorPicker\\logs\\game-timing.log");
+    GetLocalTime(&now);
+    /* wsprintf has no %f: whole milliseconds and tenths are enough. */
+    wsprintfW(line, L"%04d-%02d-%02d %02d:%02d:%02d pid %lu: %ld frames in %d s (%d fps), worst gap %d ms, gaps over 25 ms: %ld, waiting for the screen: avg %d.%d ms, worst %d ms, vsync %s\r\n",
+        now.wYear, now.wMonth, now.wDay, now.wHour, now.wMinute, now.wSecond, GetCurrentProcessId(),
+        g_frames, (int)seconds, (int)(g_frames / seconds + 0.5), (int)(g_worstGapMs + 0.5), g_hitches,
+        g_frames ? (int)(g_waitMs / g_frames) : 0, g_frames ? (int)(g_waitMs * 10 / g_frames) % 10 : 0, (int)(g_worstWaitMs + 0.5),
+        g_vsyncOffResult == 1 ? L"off" : g_vsyncOffResult == 0 ? L"could not be changed" : L"unchanged");
+    length = (DWORD)WideCharToMultiByte(CP_UTF8, 0, line, -1, utf8, sizeof(utf8), NULL, NULL);
+    if (length == 0) return;
+    file = CreateFileW(path, FILE_APPEND_DATA, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (file == INVALID_HANDLE_VALUE) return;
+    WriteFile(file, utf8, length - 1, &written, NULL);
+    CloseHandle(file);
+}
+
+static void __cdecl HookSdlGlSwapBuffers(void)
+{
+    LARGE_INTEGER before, after;
+    double gapMs, waitMs, windowSeconds;
+    QueryPerformanceCounter(&before);
+    RealSdlGlSwapBuffers();
+    QueryPerformanceCounter(&after);
+
+    if (g_freq.QuadPart == 0) { QueryPerformanceFrequency(&g_freq); g_windowStart = before; g_lastFrame = before; return; }
+    gapMs = (before.QuadPart - g_lastFrame.QuadPart) * 1000.0 / g_freq.QuadPart;
+    waitMs = (after.QuadPart - before.QuadPart) * 1000.0 / g_freq.QuadPart;
+    g_lastFrame = before;
+    g_frames++;
+    g_waitMs += waitMs;
+    if (waitMs > g_worstWaitMs) g_worstWaitMs = waitMs;
+    if (gapMs > g_worstGapMs) g_worstGapMs = gapMs;
+    if (gapMs > 25.0) g_hitches++;
+
+    windowSeconds = (after.QuadPart - g_windowStart.QuadPart) / (double)g_freq.QuadPart;
+    if (windowSeconds >= 10.0)
+    {
+        WriteTimingLine(windowSeconds);
+        g_windowStart = after; g_frames = 0; g_hitches = 0; g_worstGapMs = 0; g_waitMs = 0; g_worstWaitMs = 0;
+    }
+}
+
 /* ---------------------------------------------------------------- SDL 1.2 fullscreen -> borderless window */
 
 /* SDL 1.2's fullscreen is built for the primary display only: redirected to another monitor, OpenGL
@@ -434,6 +515,10 @@ static void *__cdecl HookSdlSetVideoMode(int width, int height, int bpp, unsigne
     /* SDL creates its window on this thread; like real fullscreen, keep it above the taskbar. */
     if (fullscreen && surface != NULL)
         EnumThreadWindows(GetCurrentThreadId(), MakeTopmost, 0);
+
+    /* SDL made the new OpenGL context current on this thread. */
+    if (surface != NULL && (flags & SDL_OPENGL_FLAG))
+        TurnVsyncOff();
     return surface;
 }
 
@@ -484,9 +569,14 @@ static void PatchModuleImports(HMODULE module, const char *fromDll, const Redire
 
 static void PatchModule(HMODULE module, const Redirect *redirects, int count)
 {
-    static const Redirect sdl[] = { { "SDL_SetVideoMode", (void *)HookSdlSetVideoMode } };
+    static const Redirect sdl[] =
+    {
+        { "SDL_SetVideoMode", (void *)HookSdlSetVideoMode },
+        { "SDL_GL_SwapBuffers", (void *)HookSdlGlSwapBuffers },
+    };
     PatchModuleImports(module, "user32.dll", redirects, count);
-    if (RealSdlSetVideoMode != NULL) PatchModuleImports(module, "SDL.dll", sdl, 1);
+    if (RealSdlSetVideoMode != NULL && RealSdlGlSwapBuffers != NULL) PatchModuleImports(module, "SDL.dll", sdl, 2);
+    else if (RealSdlSetVideoMode != NULL) PatchModuleImports(module, "SDL.dll", sdl, 1);
 }
 
 /* Patches every module already loaded in the process (the emulator and SDL.dll are loaded before
@@ -523,6 +613,7 @@ static void RedirectDisplayModes(void)
     {
         HMODULE sdl = GetModuleHandleW(L"SDL.dll");
         if (sdl != NULL) RealSdlSetVideoMode = (SDL_SetVideoMode_t)GetProcAddress(sdl, "SDL_SetVideoMode");
+        if (sdl != NULL) RealSdlGlSwapBuffers = (SDL_GL_SwapBuffers_t)GetProcAddress(sdl, "SDL_GL_SwapBuffers");
     }
     RealSetWindowPos = (SetWindowPos_t)GetProcAddress(user32, "SetWindowPos");
     RealMoveWindow = (MoveWindow_t)GetProcAddress(user32, "MoveWindow");

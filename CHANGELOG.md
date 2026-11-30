@@ -6,6 +6,22 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.4.6] - 2026-11-30
+
+### Fixed
+
+- **DOSBox games stuttering (music and game speed) on the game monitor.** DOSBox emulates, plays
+  sound and draws on one thread, and with vsync on it waited for the game monitor's next refresh
+  before every frame (up to about 12 ms at 85 Hz). With eXo's small sound buffers that held up the
+  whole emulator. Vsync is now turned off for DOSBox's OpenGL output; the window is always drawn
+  through Windows' compositor, so this cannot cause tearing.
+
+### Added
+
+- `game-timing.log` in the log folder: every 10 seconds of a DOSBox game, the frames drawn, the
+  worst gap between frames, the number of gaps over 25 ms and the time spent waiting for the screen.
+  Hitching can be measured instead of guessed.
+
 ## [0.4.5] - 2026-11-30
 
 ### Fixed
@@ -191,7 +207,8 @@ All notable changes to this project are documented here. The format follows
 - Rolling log files in `%APPDATA%\LaunchBoxMonitorPicker\logs`.
 - CI on Windows; an Inno Setup installer and a portable zip on tagged releases.
 
-[Unreleased]: https://github.com/Drakey83/launchbox-monitor-picker/compare/v0.4.5...HEAD
+[Unreleased]: https://github.com/Drakey83/launchbox-monitor-picker/compare/v0.4.6...HEAD
+[0.4.6]: https://github.com/Drakey83/launchbox-monitor-picker/releases/tag/v0.4.6
 [0.4.5]: https://github.com/Drakey83/launchbox-monitor-picker/releases/tag/v0.4.5
 [0.4.4]: https://github.com/Drakey83/launchbox-monitor-picker/releases/tag/v0.4.4
 [0.4.3]: https://github.com/Drakey83/launchbox-monitor-picker/releases/tag/v0.4.3
