@@ -1,0 +1,46 @@
+name: Release
+
+# Push a tag like v0.1.0 to build, test and publish a GitHub Release with an installer and a portable zip.
+on:
+  push:
+    tags: ['v*.*.*']
+
+permissions:
+  contents: write
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+
+  release:
+    needs: ci
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Version from tag
+        id: version
+        shell: pwsh
+        run: |
+          $version = "${{ github.ref_name }}".TrimStart('v')
+          "version=$version" >> $env:GITHUB_OUTPUT
+
+      - name: Build installer and portable zip
+        shell: pwsh
+        run: ./build/package.ps1 -Version ${{ steps.version.outputs.version }} -InstallInnoSetup
+
+      - name: Create GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $v = "${{ steps.version.outputs.version }}"
+          $notes = ./build/release-notes.ps1 -Version $v
+          gh release create "v$v" `
+            "artifacts/LaunchBoxMonitorPicker-$v-setup.exe" `
+            "artifacts/LaunchBoxMonitorPicker-$v-portable-win-x64.zip" `
+            --title "LaunchBox Monitor Picker $v" --notes "$notes"

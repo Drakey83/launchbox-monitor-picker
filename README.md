@@ -1,0 +1,138 @@
+# LaunchBox Monitor Picker
+
+[![CI](https://github.com/Drakey83/launchbox-monitor-picker/actions/workflows/ci.yml/badge.svg)](https://github.com/Drakey83/launchbox-monitor-picker/actions/workflows/ci.yml)
+
+<img src="docs/icon.png" width="64" align="right" alt="" />
+
+Opens **LaunchBox** on one monitor and makes every game you launch open on another monitor, such
+as a CRT, fullscreen, covering that monitor's taskbar. When the game exits, everything goes back
+the way it was.
+
+It works with **eXoDOS, eXoWin3x, eXoWin9x, eXoScummVM, eXoDREAMM** and any other LaunchBox
+platform. It isn't tied to DOSBox: it handles whatever emulator LaunchBox starts, including
+DOSBox 0.74, DOSBox ECE, DOSBox Staging, DOSBox-X, ScummVM, RetroArch, MAME, 86Box, PCBox and
+DREAMM.
+
+It runs only on your computer: no telemetry, no ads, no network connections.
+
+## How it works
+
+1. **The plugin.** A small LaunchBox plugin tells the app when a game is about to start, when it
+   has started, and when it exits.
+2. **Before the game starts,** the app makes your game monitor the Windows primary display.
+   Emulators open on the primary display, so the game opens **directly on the game monitor**: it
+   never shows on your main screen first. The change is temporary.
+3. **The app finds the game's window** and makes it fullscreen on the game monitor:
+   - Emulators whose fullscreen follows their window (DOSBox Staging, DOSBox-X, ScummVM, DREAMM)
+     use their own fullscreen.
+   - Everything else is made borderless and sized to the whole monitor.
+   - Emulators that refuse to be resized (DOSBox 0.74 and other SDL 1.2 builds) are centred on a
+     black backdrop, so they still fill the screen, letterboxed.
+   - Fullscreen games stay on top of that monitor's taskbar.
+4. **When the game exits,** your display layout and any resolution change are restored. Windows the
+   display change moved are put back. LaunchBox is never touched while a game runs.
+
+Monitors are identified by their hardware ID (EDID and device path), not by Windows' display
+numbers, so unplugging a monitor or updating a driver doesn't mix them up. Nothing assumes a
+particular resolution, monitor count, layout or taskbar position. If the game monitor is
+unplugged, games open on the primary monitor, you get a notification, and nothing breaks.
+
+## Install
+
+1. Download the latest release from
+   [Releases](https://github.com/Drakey83/launchbox-monitor-picker/releases):
+   - `LaunchBoxMonitorPicker-x.y.z-setup.exe` is the installer. It installs per user and needs no
+     admin rights.
+   - `LaunchBoxMonitorPicker-x.y.z-portable-win-x64.zip` is the portable version: unzip it
+     anywhere and run `LaunchBoxMonitorPicker.exe`.
+
+   Both are self-contained, so you don't need to install .NET.
+2. **Close LaunchBox and Big Box**, then start LaunchBox Monitor Picker.
+3. The setup wizard opens:
+   - Choose the monitor for **LaunchBox** and the monitor for **Games**. Use **Test** to check
+     which physical screen is which. A likely CRT is marked, but nothing is chosen for you.
+   - Choose which LaunchBox to start. Each eXo collection has its own LaunchBox; all of them are
+     found automatically.
+   - Leave **install the plugin** ticked for every LaunchBox you start games from.
+4. Click **Finish**. The app lives in the system tray.
+
+## Use
+
+- **Start LaunchBox** from the tray menu, or let the app start it when it launches (a setting).
+- Launch any game as usual. It opens on the game monitor.
+- The tray menu has **Pause Routing** / **Resume Routing** (games open where they normally would),
+  **Open Settings**, **Open Log Folder** and **Exit**.
+
+## Settings
+
+Open them from the tray icon (double-click it, or right-click and choose **Open Settings**).
+Settings are saved in `%APPDATA%\LaunchBoxMonitorPicker\settings.json`.
+
+| Tab | What you can change |
+|---|---|
+| General | Fullscreen or windowed by default. Open games directly on the game monitor (primary-display switch, on by default). Keep the game on its monitor. How long to wait for the game window. Start with Windows (off by default). Start LaunchBox with the app. Debug logging. |
+| Monitors | Frontend and game monitors, with Test buttons. Optional resolution switch for the game monitor while a game runs, for example 640x480 at 60 Hz on a CRT (off by default, always restored, even after a crash). |
+| LaunchBox | Which LaunchBox or Big Box to start. Install, update or remove the plugin in each detected LaunchBox. |
+| Overrides | Per platform or per game: open on the game monitor, the LaunchBox monitor, a specific monitor, or don't move it at all. Each can be windowed or fullscreen. |
+| Emulators | Built-in emulator rules, plus your own (executable pattern, fullscreen method, hotkey). |
+
+### Tips for eXo collections
+
+- eXo's DOSBox 0.74 builds can't be resized by another program. With the primary-display switch on
+  they open on the game monitor and are shown full screen, letterboxed. For a bigger picture,
+  choose a larger window size in eXo's setup, or enable the game monitor resolution switch
+  (for example 640x480 on a CRT).
+- If an eXo game shows a text menu before it starts (install, language), answer it as usual. The
+  app waits for the real game window.
+
+## Logs and reporting problems
+
+Logs are in `%APPDATA%\LaunchBoxMonitorPicker\logs`. Use **Open Log Folder** in the tray menu to get
+there. Turn on debug logging in Settings for more detail, reproduce the problem, then attach the
+newest log file to a
+[bug report](https://github.com/Drakey83/launchbox-monitor-picker/issues/new?template=bug_report.yml).
+
+See [docs/known-limitations.md](docs/known-limitations.md) for what can't be done and why.
+
+## Build from source
+
+Requirements: Windows 10 or 11 and the [.NET 8 SDK](https://dotnet.microsoft.com/download).
+
+```powershell
+git clone https://github.com/Drakey83/launchbox-monitor-picker.git
+cd launchbox-monitor-picker
+dotnet build -c Release
+dotnet test -c Release
+```
+
+The app is built to `src/LaunchBoxMonitorPicker.App/bin/Release/net8.0-windows/`, with the plugin in
+its `plugin` subfolder.
+
+To package a release: install [Inno Setup 6](https://jrsoftware.org/isinfo.php), then run:
+
+```powershell
+./build/package.ps1 -Version 0.1.0
+```
+
+Add `-SkipInstaller` to build only the portable zip. Output goes to `artifacts/`.
+
+Pushing a tag like `v0.1.0` runs the Release workflow. It builds, tests, packages and publishes a
+GitHub Release. Versions follow [Semantic Versioning](https://semver.org); see
+[CHANGELOG.md](CHANGELOG.md).
+
+### Repository layout
+
+| Path | Contents |
+|---|---|
+| `src/LaunchBoxMonitorPicker.Core` | All the logic: monitor selection, settings, window matching, the launch/exit state machine, display-change journals. No UI and no Win32 calls. |
+| `src/LaunchBoxMonitorPicker.Win32` | P/Invoke wrappers behind Core's interfaces. |
+| `src/LaunchBoxMonitorPicker.App` | WPF tray app, wizard and settings. |
+| `src/LaunchBoxMonitorPicker.LaunchBoxPlugin` | The thin LaunchBox plugin (`IGameLaunchingPlugin`). |
+| `stubs/Unbroken.LaunchBox.Plugins` | Compile-time stand-in for LaunchBox's plugin API (never shipped). |
+| `tests/*` | xUnit tests. Win32 is faked; the real display API is never touched by tests. |
+| `docs/` | [Decision record](docs/decision-launch-detection.md), [known limitations](docs/known-limitations.md), [manual test checklist](docs/manual-test-checklist.md). |
+
+## License
+
+[MIT](LICENSE). LaunchBox and Big Box are products of Unbroken Software; this project is not
+affiliated with them or with the eXo projects.

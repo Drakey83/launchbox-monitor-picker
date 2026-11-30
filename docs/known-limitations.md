@@ -1,0 +1,98 @@
+# Known limitations
+
+Each entry below is something the brief asked for, or that users would expect, that cannot be
+done fully with the LaunchBox plugin API or the Win32 APIs as they exist. Each one says what was
+tried and what the app does instead.
+
+## SDL 1.2 emulators cannot be resized by another program
+
+**Affects:** DOSBox 0.74, DOSBox ECE, SVN-Daum, GunStick, `tc_dosbox`, DOSBox-X SDL1 builds, and
+other SDL 1.2 forks. These are most eXoDOS games.
+
+**What was tried:**
+
+- Borderless resizing with `SetWindowPos`. SDL 1.2 pins a non-resizable window's size to its video
+  surface, so the window snaps back. This was observed on eXo's DOSBox 0.74: it stays at 640x400.
+- The emulator's own fullscreen (Alt+Enter). In SDL 1.2 on Windows this always uses the primary
+  display.
+
+**What the app does:**
+
+- With **Open games directly on the game monitor** on (the default), the game monitor *is* the
+  primary display while the game runs, so DOSBox's own fullscreen opens there.
+- In windowed mode, the window is centred on the game monitor with a black, click-through
+  backdrop, so it looks fullscreen, letterboxed.
+- For a bigger picture, pick a larger window size in eXo's setup, or enable the game monitor
+  resolution switch (for example 640x480).
+
+## The primary display has to change for games to open on the game monitor straight away
+
+**Why:** emulators decide where to open before any outside program can react, and almost all of
+them use the primary display. Moving the window afterwards can't stop it from briefly appearing
+on the main screen. The plugin API can't intercept window creation either, and injecting code
+into emulators is out of scope.
+
+**What the app does:**
+
+- It makes the game monitor primary just before LaunchBox starts the game. The plugin waits for
+  this, up to 4 seconds, and only while the app is running.
+- It restores the saved layout when the game exits.
+- The change is temporary. It is not saved to Windows' display database, and a journal undoes it
+  after a crash.
+
+**Side effects:**
+
+- Explorer moves the taskbars and desktop icons to the game monitor while the game runs, then moves
+  them back.
+- Windows may rearrange other windows during the switch. The app records them first and puts them
+  back afterwards. Windows hidden by Windows itself (cloaked Store-app frames) are left alone.
+- The screens may blink once at launch and once at exit.
+
+**Turning it off:** Settings → General. With it off, games open where the emulator puts them and
+are moved onto the game monitor a moment later.
+
+## Fullscreen on the "wrong" monitor before the window is found
+
+**Affects:** an emulator that starts in exclusive fullscreen on another monitor. This only happens
+with the primary-display switch turned off.
+
+**What the app does:** it sends the emulator's fullscreen hotkey (for example Alt+Enter) to leave
+fullscreen, moves the window, then goes fullscreen again or uses borderless. Keys can only be sent
+to the foreground window. If Windows refuses to bring the game to the foreground, borderless is
+used instead.
+
+## The plugin API does not identify the game's process or window
+
+**What was tried:** `IGameLaunchingPlugin` (LaunchBox 14.1). It passes the game, additional app and
+emulator, but no process ID or window handle.
+
+**What the app does:** it tracks every process created under the LaunchBox process from the moment
+of launch, including through eXo's `cmd.exe` batch chains, and picks the main window by emulator
+rules, window class and size. See `docs/decision-launch-detection.md`.
+
+## Plugin target framework
+
+LaunchBox 14.1 runs on .NET 10. This project builds with the .NET 8 SDK (LTS), so the plugin
+targets `net8.0-windows`. LaunchBox loads plugins built for older .NET, as eXo's own .NET 6 plugin
+shows.
+
+**To move to .NET 10:** install the .NET 10 SDK, change `TargetFramework` to `net10.0`/`net10.0-windows`
+in the project files, and set `global.json` to 10.0.
+
+## Big Box
+
+Big Box has its own monitor setting (`BigBoxSettings.xml`). The app moves the Big Box window to the
+frontend monitor once, after it starts, but Big Box may move itself back on the next start. For Big
+Box, set its monitor in Big Box Options → Display as well.
+
+## Display-mode switching depends on the driver
+
+The resolution switch tests the mode first (`CDS_TEST`) and skips modes the driver refuses. Some
+CRTs need custom resolutions (CRU, CRT Emudriver) before low modes such as 320x240 or 640x480 at
+60 Hz are offered.
+
+## Games launched outside LaunchBox
+
+Only launches that go through LaunchBox with the plugin installed are routed. Running an emulator
+directly is not detected. This is by design: without the plugin there is no reliable way to tell a
+game from any other program.

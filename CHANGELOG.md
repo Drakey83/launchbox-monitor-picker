@@ -1,0 +1,40 @@
+# Changelog
+
+All notable changes to this project are documented here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+## [0.1.0] - 2026-11-29
+
+### Added
+
+- A LaunchBox plugin that forwards game launch and exit events to the app over a local,
+  current-user-only named pipe.
+- Games open directly on the chosen game monitor. It temporarily becomes the Windows primary
+  display while a game runs, and the saved layout is restored on exit, after a crash and on reboot.
+- Fullscreen on the game monitor:
+  - the emulator's own fullscreen where it follows the window (DOSBox Staging, DOSBox-X, ScummVM,
+    DREAMM);
+  - borderless fullscreen for everything else;
+  - centred with a black backdrop for emulators that refuse to be resized (SDL 1.2 DOSBox builds).
+
+  Fullscreen games cover that monitor's taskbar.
+- Works with any emulator LaunchBox can launch, including eXo's `.bat` launch chains. Built-in rules
+  cover DOSBox 0.74, ECE, Staging, DOSBox-X, ScummVM, RetroArch, MAME, 86Box, PCBox and DREAMM.
+- Other windows that Windows moves during the display change are put back afterwards.
+- Optional resolution and refresh switch for the game monitor while a game runs. Off by default,
+  journaled, and restored even after a crash.
+- First-run wizard: every detected monitor, a layout preview, Test buttons, a likely-CRT hint
+  (never auto-selected), LaunchBox discovery and plugin install.
+- Settings: monitors, LaunchBox installs and the plugin, per-platform and per-game overrides,
+  custom emulator rules, start with Windows, debug logging.
+- Tray menu: Start LaunchBox, Open Settings, Pause/Resume Routing, Open Log Folder, Exit.
+- Monitors are identified by device path and EDID, with a fallback to the primary monitor and a
+  notification when the game monitor is missing.
+- Rolling log files in `%APPDATA%\LaunchBoxMonitorPicker\logs`.
+- CI on Windows; an Inno Setup installer and a portable zip on tagged releases.
+
+[Unreleased]: https://github.com/Drakey83/launchbox-monitor-picker/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/Drakey83/launchbox-monitor-picker/releases/tag/v0.1.0

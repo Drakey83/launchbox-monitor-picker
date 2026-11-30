@@ -175,3 +175,47 @@ allows building both.
   is the helper seeing every tracked process gone, which matters because eXo's
   batch files can outlive the emulator, or the other way round. Restore runs on
   whichever comes first, and only once.
+
+## Addendum (2026-11-29): games must open directly on the game monitor
+
+Requirement added during development: the game must open **only** on the game monitor, never
+appear on the main screen first and then move.
+
+Moving the window after it appears, the original design, cannot meet this. Emulators choose their
+monitor when they create their window, before an outside process can react. SDL 1.2 fullscreen
+always uses the primary display. Options considered:
+
+| Option | Verdict |
+|---|---|
+| Hook window creation (`SetWinEventHook`) and move or hide faster | Still a visible frame or two on the main screen, and nothing helps exclusive fullscreen. Rejected. |
+| Inject a DLL or set SDL environment hints through the plugin | Invasive, emulator specific, no SDL 1.2 display selection on Windows. Rejected. |
+| Edit eXo's per-game `.bat` or `.conf` files | Owned by eXo and overwritten by updates; doesn't cover other emulators. Rejected. |
+| **Make the game monitor the primary display for the duration of the game** | Every emulator opens there on its own, including SDL 1.2 fullscreen. **Chosen.** |
+
+How the chosen option works:
+
+1. The plugin's `OnBeforeGameLaunching` now waits, bounded to 4 s, for the helper to acknowledge
+   the event. The helper:
+   - records the other windows' positions;
+   - calls `SetDisplayConfig` **without** `SDC_SAVE_TO_DATABASE`, so the change is never saved and
+     a reboot always undoes it;
+   - writes a journal file;
+   - applies the optional resolution switch;
+   - and only then acknowledges.
+
+   If the helper isn't running, the plugin's connect fails within 250 ms and the launch carries on
+   normally.
+2. On exit, crash or app exit, the saved layout is re-applied (`SDC_USE_DATABASE_CURRENT`). After
+   1.5 s, other windows that Windows moved are put back.
+3. Window moving remains as a safety net, and covers the case where this option is off.
+
+Verified on the development machine (5 monitors, CRT left of and below the primary). For each of
+eXo's DOSBox 0.74, DOSBox Staging, ScummVM and DREAMM:
+
+- The window was first seen on the CRT, and none of about 400 position samples was outside it.
+- The game ended up fullscreen or letterboxed over the CRT's taskbar.
+- The layout was restored on exit.
+
+This trades the brief "never block a launch" for a launch held for about a second. The brief allows
+bounded waits ("every move must have a timeout"), and the user explicitly asked for this behaviour.
+It is a setting, on by default.

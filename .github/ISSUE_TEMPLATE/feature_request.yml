@@ -1,0 +1,18 @@
+name: Feature request
+description: Suggest an improvement or support for another emulator.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What would you like to do that you cannot today?
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: How do you imagine it working?
+  - type: input
+    id: emulator
+    attributes:
+      label: Emulator or collection involved (if any)

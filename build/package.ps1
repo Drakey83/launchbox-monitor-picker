@@ -1,0 +1,60 @@
+<#
+.SYNOPSIS
+  Publishes the app (self-contained, win-x64) and builds the portable zip and the Inno Setup installer.
+
+.EXAMPLE
+  ./build/package.ps1 -Version 0.1.0
+  ./build/package.ps1 -Version 0.1.0 -SkipInstaller   # portable zip only (no Inno Setup needed)
+#>
+param(
+    [Parameter(Mandatory)] [string] $Version,
+    [switch] $SkipInstaller,
+    [switch] $InstallInnoSetup
+)
+
+$ErrorActionPreference = 'Stop'
+$root = Split-Path -Parent $PSScriptRoot
+$artifacts = Join-Path $root 'artifacts'
+$publish = Join-Path $artifacts 'publish'
+
+if (Test-Path $publish) { Remove-Item $publish -Recurse -Force }
+New-Item -ItemType Directory -Force $artifacts | Out-Null
+
+Write-Host "Publishing $Version..."
+dotnet publish (Join-Path $root 'src/LaunchBoxMonitorPicker.App/LaunchBoxMonitorPicker.App.csproj') `
+    -c Release -r win-x64 --self-contained true `
+    -p:Version=$Version -p:PublishReadyToRun=false `
+    -o $publish
+if ($LASTEXITCODE -ne 0) { throw 'dotnet publish failed' }
+
+$plugin = Join-Path $publish 'plugin/LaunchBoxMonitorPicker.LaunchBoxPlugin.dll'
+if (-not (Test-Path $plugin)) { throw "Plugin missing from publish output: $plugin" }
+
+Copy-Item (Join-Path $root 'LICENSE') $publish
+Copy-Item (Join-Path $root 'README.md') $publish
+
+$zip = Join-Path $artifacts "LaunchBoxMonitorPicker-$Version-portable-win-x64.zip"
+if (Test-Path $zip) { Remove-Item $zip }
+Compress-Archive -Path (Join-Path $publish '*') -DestinationPath $zip
+Write-Host "Portable zip: $zip"
+
+if ($SkipInstaller) { return }
+
+$iscc = @(
+    "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
+    "$env:ProgramFiles\Inno Setup 6\ISCC.exe",
+    "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe"
+) | Where-Object { Test-Path $_ } | Select-Object -First 1
+
+if (-not $iscc -and $InstallInnoSetup) {
+    choco install innosetup --no-progress -y | Out-Host
+    $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+}
+
+if (-not $iscc -or -not (Test-Path $iscc)) {
+    throw 'Inno Setup 6 (ISCC.exe) not found. Install it, pass -InstallInnoSetup, or use -SkipInstaller.'
+}
+
+& $iscc "/DAppVersion=$Version" "/DPublishDir=$publish" "/DOutputDir=$artifacts" (Join-Path $root 'installer/LaunchBoxMonitorPicker.iss')
+if ($LASTEXITCODE -ne 0) { throw 'Inno Setup failed' }
+Write-Host "Installer: $(Join-Path $artifacts "LaunchBoxMonitorPicker-$Version-setup.exe")"

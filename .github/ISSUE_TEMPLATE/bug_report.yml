@@ -1,0 +1,40 @@
+name: Bug report
+description: Something did not open where it should, or did not go back afterwards.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks! Turn on **Detailed (debug) logging** in Settings → General, reproduce the problem, then attach the newest log from `%APPDATA%\LaunchBoxMonitorPicker\logs` (tray → Open Log Folder).
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: input
+    id: game
+    attributes:
+      label: Game, collection and emulator
+      placeholder: "e.g. Doom (eXoDOS, DOSBox 0.74) / Monkey Island (eXoScummVM)"
+    validations:
+      required: true
+  - type: textarea
+    id: monitors
+    attributes:
+      label: Your monitors
+      description: How many, resolutions, which is the game monitor, where the taskbar is.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: App version and LaunchBox version
+      placeholder: "0.1.0 / LaunchBox 14.1"
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Log file
+      description: Drag the log file here.
