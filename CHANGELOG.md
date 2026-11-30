@@ -6,8 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-11-29
+
 ### Fixed
 
+- The app now starts with LaunchBox even if its registry entry is missing or out of date: the plugin
+  falls back to the installer's default folder.
+- After an update, the plugin copy in each LaunchBox is refreshed automatically once that LaunchBox
+  is closed. LaunchBox locks the file while it runs.
 - Settings: the "Wait for the game window up to" label was cut off.
 - Settings now show `%APPDATA%\...` paths instead of the full user profile path.
 - The privacy text in Settings now mentions the update check.
@@ -61,6 +67,7 @@ All notable changes to this project are documented here. The format follows
 - Rolling log files in `%APPDATA%\LaunchBoxMonitorPicker\logs`.
 - CI on Windows; an Inno Setup installer and a portable zip on tagged releases.
 
-[Unreleased]: https://github.com/Drakey83/launchbox-monitor-picker/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/Drakey83/launchbox-monitor-picker/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/Drakey83/launchbox-monitor-picker/releases/tag/v0.2.1
 [0.2.0]: https://github.com/Drakey83/launchbox-monitor-picker/releases/tag/v0.2.0
 [0.1.0]: https://github.com/Drakey83/launchbox-monitor-picker/releases/tag/v0.1.0

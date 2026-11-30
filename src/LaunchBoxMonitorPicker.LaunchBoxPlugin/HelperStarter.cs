@@ -16,6 +16,35 @@ internal interface IHelperStarter
 /// <summary>Finds the helper through the path it records in the registry.</summary>
 internal sealed class RegistryHelperStarter : IHelperStarter
 {
+    /// <summary>
+    /// The helper to start, or null if starting it is switched off or it cannot be found. Uses the
+    /// path the app records in the registry, falling back to the installer's default folder so a
+    /// missing or stale registry entry never stops the app from starting with LaunchBox.
+    /// </summary>
+    internal static string? FindHelper()
+    {
+        using var key = Registry.CurrentUser.OpenSubKey(HelperRegistration.RegistryKeyPath);
+        if (key?.GetValue(HelperRegistration.StartWithLaunchBoxValue) is int and 0)
+        {
+            return null;
+        }
+
+        if (key?.GetValue(HelperRegistration.ExePathValue) is string recorded && File.Exists(recorded))
+        {
+            return recorded;
+        }
+
+        var installed = DefaultInstallPath();
+        return File.Exists(installed) ? installed : null;
+    }
+
+    /// <summary>Where the installer puts the app (per user, no admin rights).</summary>
+    internal static string DefaultInstallPath() => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "Programs",
+        "LaunchBoxMonitorPicker",
+        "LaunchBoxMonitorPicker.exe");
+
     public bool IsRunning()
     {
         try
@@ -38,13 +67,8 @@ internal sealed class RegistryHelperStarter : IHelperStarter
     {
         try
         {
-            using var key = Registry.CurrentUser.OpenSubKey(HelperRegistration.RegistryKeyPath);
-            if (key is null || key.GetValue(HelperRegistration.StartWithLaunchBoxValue) is int and 0)
-            {
-                return false;
-            }
-
-            if (key.GetValue(HelperRegistration.ExePathValue) is not string exe || !File.Exists(exe))
+            var exe = FindHelper();
+            if (exe is null)
             {
                 return false;
             }

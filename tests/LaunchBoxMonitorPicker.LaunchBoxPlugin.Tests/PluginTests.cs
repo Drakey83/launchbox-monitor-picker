@@ -360,3 +360,33 @@ public class StubCompatibilityTests
     private static IEnumerable<MethodInfo> AllMethods(Type type) =>
         type.GetMethods().Concat(type.GetInterfaces().SelectMany(i => i.GetMethods()));
 }
+
+public class HelperLookupTests
+{
+    [Fact]
+    public void Default_install_path_matches_the_installer()
+    {
+        // installer/LaunchBoxMonitorPicker.iss: DefaultDirName={localappdata}\Programs\LaunchBoxMonitorPicker
+        var expected = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "LaunchBoxMonitorPicker", "LaunchBoxMonitorPicker.exe");
+        Assert.Equal(expected, RegistryHelperStarter.DefaultInstallPath());
+    }
+
+    [Fact]
+    public void Installer_script_uses_the_same_default_folder()
+    {
+        var iss = File.ReadAllText(Path.Combine(FindRepoRoot(), "installer", "LaunchBoxMonitorPicker.iss"));
+        Assert.Contains(@"DefaultDirName={localappdata}\Programs\LaunchBoxMonitorPicker", iss, StringComparison.Ordinal);
+    }
+
+    private static string FindRepoRoot()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "LaunchBoxMonitorPicker.sln")))
+        {
+            dir = dir.Parent;
+        }
+
+        return dir?.FullName ?? throw new InvalidOperationException("Repository root not found");
+    }
+}

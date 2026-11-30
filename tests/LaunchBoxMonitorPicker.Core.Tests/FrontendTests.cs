@@ -421,3 +421,56 @@ public class RecentGamesTests
         Assert.Same(settings, settings.WithRecentGame(new RecentGame()));
     }
 }
+
+public sealed class PluginRefresherTests : IDisposable
+{
+    private readonly TempDir _dir = new();
+    private readonly FakeProcessService _processes = new();
+
+    public void Dispose() => _dir.Dispose();
+
+    private (PluginRefresher Refresher, PluginInstaller Installer, LaunchBoxInstall Running, LaunchBoxInstall Idle, LaunchBoxInstall Without) Setup()
+    {
+        _dir.CreateFile(@"app\plugin\" + PluginInstaller.PluginFileName, "v1");
+        foreach (var name in new[] { "running", "idle", "without" })
+        {
+            _dir.CreateFile($@"{name}\LaunchBox.exe");
+        }
+
+        var installer = new PluginInstaller(_dir.Combine("app", "plugin"), NullLogger<PluginInstaller>.Instance);
+        var running = new LaunchBoxInstall(_dir.Combine("running"));
+        var idle = new LaunchBoxInstall(_dir.Combine("idle"));
+        var without = new LaunchBoxInstall(_dir.Combine("without"));
+        installer.Install(running);
+        installer.Install(idle);
+        File.WriteAllText(installer.SourcePluginPath, "v2"); // the app was updated
+        _processes.Add(700, 1, Path.Combine(running.Directory, "Core", "LaunchBox.exe"), DateTimeOffset.UtcNow);
+
+        var refresher = new PluginRefresher(() => [running, idle, without], installer, _processes, NullLogger<PluginRefresher>.Instance);
+        return (refresher, installer, running, idle, without);
+    }
+
+    [Fact]
+    public void Updates_only_installs_that_have_the_plugin_and_are_closed()
+    {
+        var (refresher, installer, running, idle, without) = Setup();
+
+        Assert.Equal(1, refresher.RefreshIdleInstalls());
+
+        Assert.True(installer.IsUpToDate(idle));
+        Assert.False(installer.IsUpToDate(running)); // LaunchBox is open: waits
+        Assert.False(installer.IsInstalled(without)); // never installs where the user did not
+    }
+
+    [Fact]
+    public void Running_install_is_updated_after_launchbox_closes()
+    {
+        var (refresher, installer, running, _, _) = Setup();
+        refresher.RefreshIdleInstalls();
+
+        _processes.Kill(700);
+        Assert.Equal(1, refresher.RefreshIdleInstalls());
+        Assert.True(installer.IsUpToDate(running));
+        Assert.Equal(0, refresher.RefreshIdleInstalls());
+    }
+}

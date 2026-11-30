@@ -25,6 +25,7 @@ public partial class App : Application
     private LaunchEventPipeServer? _pipeServer;
     private TrayIcon? _tray;
     private SettingsWindow? _settingsWindow;
+    private ITimer? _pluginRefreshTimer;
     private bool _shuttingDown;
 
     public static bool IsBackgroundStart { get; private set; }
@@ -101,6 +102,7 @@ public partial class App : Application
         _engine.Start();
 
         ListenForShowSettings();
+        StartPluginRefresh();
 
         if (settings.Current.SetupCompleted && settings.Current.StartFrontendOnLaunch && !IsBackgroundStart)
         {
@@ -111,6 +113,34 @@ public partial class App : Application
             // LaunchBox was opened directly and started us: move it to the frontend monitor.
             _ = PlaceFrontendAsync(StartedByLaunchBoxDirectory);
         }
+    }
+
+    /// <summary>After an update, replace outdated plugin copies once their LaunchBox is closed.</summary>
+    private void StartPluginRefresh()
+    {
+        var services = _services!;
+        var locator = services.GetRequiredService<LaunchBoxLocator>();
+        IReadOnlyList<LaunchBoxInstall>? installs = null;
+        var refresher = new PluginRefresher(
+            () => installs ??= locator.Discover(),
+            services.GetRequiredService<PluginInstaller>(),
+            services.GetRequiredService<IProcessService>(),
+            services.GetRequiredService<ILogger<PluginRefresher>>());
+        _pluginRefreshTimer = TimeProvider.System.CreateTimer(
+            _ =>
+            {
+                try
+                {
+                    refresher.RefreshIdleInstalls();
+                }
+                catch (Exception ex)
+                {
+                    _logger?.LogWarning(ex, "Plugin refresh failed");
+                }
+            },
+            null,
+            TimeSpan.FromSeconds(10),
+            TimeSpan.FromMinutes(1));
     }
 
     private void OnPluginMessage(LaunchEventMessage message)
@@ -309,6 +339,7 @@ public partial class App : Application
         }
 
         _showSettingsSignal?.Set();
+        _pluginRefreshTimer?.Dispose();
         _tray?.Dispose();
         _services?.Dispose();
         Composition.CloseLogging();
