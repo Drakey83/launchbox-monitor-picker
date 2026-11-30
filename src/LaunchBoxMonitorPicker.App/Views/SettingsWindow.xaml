@@ -85,38 +85,48 @@
               <Button DockPanel.Dock="Right" Content="Scan again" Click="OnRescan" />
               <TextBlock Text="Detected LaunchBox installs and the plugin" Style="{StaticResource Subheading}" Margin="0" />
             </DockPanel>
-            <TextBlock Style="{StaticResource Hint}" Text="The plugin must be installed in every LaunchBox you start games from. Close LaunchBox before installing, updating or removing it." />
+            <TextBlock Style="{StaticResource Hint}" Text="The plugin must be installed in every LaunchBox you start games from. Close LaunchBox before installing or removing it. App updates update the plugin automatically, even while LaunchBox is open." />
             <TextBlock Style="{StaticResource Hint}" Margin="0,4,0,0" Text="eXo collections: fullscreen and windowed DOSBox both open only on the game monitor. This switch is the same as the one in eXo's own setup." />
             <ItemsControl x:Name="Installs" Margin="0,6,0,0">
               <ItemsControl.ItemTemplate>
                 <DataTemplate>
                   <Border Margin="0,2" Padding="8,6" Background="{StaticResource CardBrush}" BorderBrush="{StaticResource CardBorderBrush}" BorderThickness="1" CornerRadius="4">
-                    <DockPanel>
-                      <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                    <!-- Info on the left, buttons on the right (top aligned, never stretched); the eXo
+                         line gets its own row across the whole card so nothing can overlap. -->
+                    <Grid>
+                      <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                      </Grid.ColumnDefinitions>
+                      <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                      </Grid.RowDefinitions>
+                      <StackPanel Grid.Column="0" Margin="0,0,8,0">
+                        <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                        <TextBlock Text="{Binding Directory}" Style="{StaticResource Hint}" FontSize="11" TextWrapping="Wrap" />
+                        <TextBlock Text="{Binding PluginStatus}" TextWrapping="Wrap" />
+                      </StackPanel>
+                      <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Top">
                         <Button Content="Use this one" Margin="0,0,6,0" Click="OnUseInstall" Tag="{Binding}" />
                         <Button Content="Install / update" Margin="0,0,6,0" Click="OnInstallPlugin" Tag="{Binding}" />
                         <Button Content="Remove" Click="OnRemovePlugin" Tag="{Binding}" />
                       </StackPanel>
-                      <StackPanel>
-                        <TextBlock Text="{Binding Name}" FontWeight="SemiBold" />
-                        <TextBlock Text="{Binding Directory}" Style="{StaticResource Hint}" FontSize="11" />
-                        <TextBlock Text="{Binding PluginStatus}" />
-                        <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
-                          <StackPanel.Style>
-                            <Style TargetType="StackPanel">
-                              <Setter Property="Visibility" Value="Collapsed" />
-                              <Style.Triggers>
-                                <DataTrigger Binding="{Binding IsExo}" Value="True">
-                                  <Setter Property="Visibility" Value="Visible" />
-                                </DataTrigger>
-                              </Style.Triggers>
-                            </Style>
-                          </StackPanel.Style>
-                          <TextBlock Text="{Binding ExoModeText}" VerticalAlignment="Center" />
-                          <Button Content="{Binding ExoToggleText}" Margin="8,0,0,0" Padding="6,0" MinWidth="0" Click="OnToggleExoMode" Tag="{Binding}" />
-                        </StackPanel>
-                      </StackPanel>
-                    </DockPanel>
+                      <WrapPanel Grid.Row="1" Grid.ColumnSpan="2" Margin="0,6,0,0">
+                        <WrapPanel.Style>
+                          <Style TargetType="WrapPanel">
+                            <Setter Property="Visibility" Value="Collapsed" />
+                            <Style.Triggers>
+                              <DataTrigger Binding="{Binding IsExo}" Value="True">
+                                <Setter Property="Visibility" Value="Visible" />
+                              </DataTrigger>
+                            </Style.Triggers>
+                          </Style>
+                        </WrapPanel.Style>
+                        <TextBlock Text="{Binding ExoModeText}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                        <Button Content="{Binding ExoToggleText}" Click="OnToggleExoMode" Tag="{Binding}" />
+                      </WrapPanel>
+                    </Grid>
                   </Border>
                 </DataTemplate>
               </ItemsControl.ItemTemplate>
