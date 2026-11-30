@@ -69,3 +69,44 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 ; Private copies of the window hook (see WindowCreationGuard). Copies still loaded somewhere are
 ; skipped and removed by Windows' temp cleanup or a later install.
 Type: filesandordirs; Name: "{localappdata}\LaunchBoxMonitorPicker\hook-cache"
+Type: filesandordirs; Name: "{app}\hook-old"
+
+[Code]
+{ Windows keeps the window hook DLL loaded in programs where it acted (for example the game's
+  console window in Windows Terminal), and a loaded file cannot be overwritten, which made updates
+  fail. A loaded file can be renamed, though: move any hook file that cannot be deleted into
+  hook-old, so the new files can be written under their normal names. hook-old is emptied by a
+  later update once nothing uses those files any more. (From 0.4.4 the app runs the hook from a
+  private copy, so this only matters when updating from older versions.) }
+
+procedure MoveHookFilesAside(const Arch: String);
+var
+  Dir, OldDir, Name: String;
+  Names: array[0..1] of String;
+  I: Integer;
+begin
+  Names[0] := 'lbmp_hook.dll';
+  Names[1] := 'lbmp_hookhost.exe';
+  Dir := ExpandConstant('{app}\hook\') + Arch + '\';
+  OldDir := ExpandConstant('{app}\hook-old\');
+  for I := 0 to 1 do
+  begin
+    Name := Dir + Names[I];
+    if FileExists(Name) and not DeleteFile(Name) then
+    begin
+      ForceDirectories(OldDir);
+      if RenameFile(Name, OldDir + Arch + '-' + GetDateTimeString('yyyymmddhhnnsszzz', #0, #0) + '-' + Names[I]) then
+        Log('Moved in-use ' + Name + ' aside')
+      else
+        Log('Could not move in-use ' + Name + ' aside');
+    end;
+  end;
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  DelTree(ExpandConstant('{app}\hook-old'), True, True, True);
+  MoveHookFilesAside('x86');
+  MoveHookFilesAside('x64');
+  Result := '';
+end;

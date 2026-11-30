@@ -6,6 +6,15 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.4.5] - 2026-11-30
+
+### Fixed
+
+- **Updating from 0.4.3 or older failed while a game's console window was still open in Windows
+  Terminal** (or another program still had the window hook loaded). The installer now moves the
+  locked hook files aside, which Windows allows even while they are loaded, and installs the new ones
+  under their normal names. The leftovers are removed by a later update.
+
 ## [0.4.4] - 2026-11-30
 
 ### Fixed
@@ -182,7 +191,8 @@ All notable changes to this project are documented here. The format follows
 - Rolling log files in `%APPDATA%\LaunchBoxMonitorPicker\logs`.
 - CI on Windows; an Inno Setup installer and a portable zip on tagged releases.
 
-[Unreleased]: https://github.com/Drakey83/launchbox-monitor-picker/compare/v0.4.4...HEAD
+[Unreleased]: https://github.com/Drakey83/launchbox-monitor-picker/compare/v0.4.5...HEAD
+[0.4.5]: https://github.com/Drakey83/launchbox-monitor-picker/releases/tag/v0.4.5
 [0.4.4]: https://github.com/Drakey83/launchbox-monitor-picker/releases/tag/v0.4.4
 [0.4.3]: https://github.com/Drakey83/launchbox-monitor-picker/releases/tag/v0.4.3
 [0.4.2]: https://github.com/Drakey83/launchbox-monitor-picker/releases/tag/v0.4.2
