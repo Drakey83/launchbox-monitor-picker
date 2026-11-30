@@ -28,7 +28,14 @@ public sealed class RoutingEngine : IDisposable
     private readonly TimeProvider _time;
     private readonly ILoggerFactory _loggerFactory;
     private readonly ILogger<RoutingEngine> _logger;
+    // Locking rules (a deadlock between the tray icon and the routing tick froze 0.2.0):
+    //  _gate        protects the collections below only. Held for list copies, never during OS calls,
+    //               so the UI thread (GetActiveGames, Pause/Resume) can never be blocked for long.
+    //  _tickGate    serializes session ticks, which make OS calls. The UI thread never takes it.
+    //  _displayGate serializes display changes (primary display, resolution). The UI thread never takes it.
     private readonly object _gate = new();
+    private readonly object _tickGate = new();
+    private readonly object _displayGate = new();
     private readonly Dictionary<int, GameSession> _sessions = [];
     private readonly Dictionary<GameSession, string> _modeSwitchedMonitors = [];
     private readonly IBackdropService? _backdrop;
@@ -156,14 +163,13 @@ public sealed class RoutingEngine : IDisposable
 
                     break;
                 case LaunchEventKind.Exited:
+                    GameSession? exited;
                     lock (_gate)
                     {
-                        if (_sessions.TryGetValue(message.LaunchBoxProcessId, out var session))
-                        {
-                            session.RequestEnd();
-                        }
+                        _sessions.TryGetValue(message.LaunchBoxProcessId, out exited);
                     }
 
+                    exited?.RequestEnd();
                     Tick();
                     break;
                 default:
@@ -179,35 +185,57 @@ public sealed class RoutingEngine : IDisposable
     /// <summary>Advances all sessions once. Public so tests can drive it deterministically.</summary>
     public void Tick()
     {
-        List<GameSession> ended;
+        lock (_tickGate)
+        {
+            TickCore();
+        }
+    }
+
+    private void TickCore()
+    {
+        List<GameSession> sessions;
         lock (_gate)
         {
-            foreach (var session in _sessions.Values)
-            {
-                try
-                {
-                    session.Tick();
-                }
-                catch (Exception ex)
-                {
-                    _logger.LogError(ex, "Session for {Game} failed; ending it", session.Title);
-                    session.RequestEnd();
-                    session.Tick();
-                }
-            }
+            sessions = [.. _sessions.Values];
+        }
 
-            ended = _sessions.Values.Where(s => s.IsEnded).ToList();
+        // OS calls happen here, outside _gate.
+        foreach (var session in sessions)
+        {
+            try
+            {
+                session.Tick();
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Session for {Game} failed; ending it", session.Title);
+                session.RequestEnd();
+                session.Tick();
+            }
+        }
+
+        var ended = sessions.Where(s => s.IsEnded).ToList();
+        if (ended.Count == 0)
+        {
+            return;
+        }
+
+        var releases = new List<DisplayHold>();
+        lock (_gate)
+        {
             foreach (var session in ended)
             {
-                _sessions.Remove(session.LaunchBoxProcessId);
-                ReleaseModeSwitch(session);
+                if (_sessions.TryGetValue(session.LaunchBoxProcessId, out var current) && ReferenceEquals(current, session))
+                {
+                    _sessions.Remove(session.LaunchBoxProcessId);
+                }
+
+                releases.Add(TakeDisplayHold(session));
             }
         }
 
-        if (ended.Count > 0)
-        {
-            StatusChanged?.Invoke(this, EventArgs.Empty);
-        }
+        ReleaseDisplays(releases);
+        StatusChanged?.Invoke(this, EventArgs.Empty);
     }
 
     /// <summary>Ends all sessions and restores every display mode (app exit).</summary>
@@ -222,8 +250,11 @@ public sealed class RoutingEngine : IDisposable
             _primaryHolders.Clear();
         }
 
-        _modeSwitcher.RestoreAll();
-        _primarySwitcher?.RestoreAll();
+        lock (_displayGate)
+        {
+            _modeSwitcher.RestoreAll();
+            _primarySwitcher?.RestoreAll();
+        }
     }
 
     public void Dispose() => Shutdown();
@@ -233,19 +264,28 @@ public sealed class RoutingEngine : IDisposable
         var settings = _settings();
         var monitors = _monitors.GetMonitors();
 
+        DisplayHold? previousHold = null;
+        bool paused;
         lock (_gate)
         {
             if (_sessions.Remove(message.LaunchBoxProcessId, out var previous))
             {
                 _logger.LogInformation("Replacing unfinished session for {Game}", previous.Title);
-                ReleaseModeSwitch(previous);
+                previousHold = TakeDisplayHold(previous);
             }
 
-            if (_paused)
-            {
-                _logger.LogInformation("Routing is paused; leaving '{Title}' where it opens", message.GameTitle);
-                return;
-            }
+            paused = _paused;
+        }
+
+        if (previousHold is { } hold)
+        {
+            ReleaseDisplays([hold]);
+        }
+
+        if (paused)
+        {
+            _logger.LogInformation("Routing is paused; leaving '{Title}' where it opens", message.GameTitle);
+            return;
         }
 
         var plan = RoutePlanner.Plan(message.GameId, message.Platform, settings, monitors);
@@ -286,51 +326,90 @@ public sealed class RoutingEngine : IDisposable
             Backdrop = _backdrop,
         };
 
-        lock (_gate)
+        // Display changes happen before the plugin lets LaunchBox start the game, so the emulator
+        // opens directly on the game monitor. Never on a fallback monitor. Outside _gate: these
+        // calls broadcast display-change messages to every window, including ours.
+        var madePrimary = false;
+        string? modeDevice = null;
+        lock (_displayGate)
         {
-            _sessions[message.LaunchBoxProcessId] = session;
-
-            // Done before the plugin lets LaunchBox start the game, so the emulator opens directly
-            // on the game monitor. Never on a fallback monitor.
             if (settings.MakeGameMonitorPrimary && _primarySwitcher is not null && !plan.Target.IsPrimary &&
-                plan.MatchKind is MonitorMatchKind.Exact or MonitorMatchKind.SameModel &&
-                _primarySwitcher.Apply(plan.Target))
+                plan.MatchKind is MonitorMatchKind.Exact or MonitorMatchKind.SameModel)
             {
-                _primaryHolders.Add(session);
+                madePrimary = _primarySwitcher.Apply(plan.Target);
             }
 
             if (plan.ModeSwitch is { } mode &&
                 _modeSwitcher.Apply(plan.Target, new DisplayMode(mode.Width, mode.Height, mode.RefreshHz)))
             {
-                _modeSwitchedMonitors[session] = plan.Target.DevicePath;
+                modeDevice = plan.Target.DevicePath;
+            }
+        }
+
+        lock (_gate)
+        {
+            _sessions[message.LaunchBoxProcessId] = session;
+            if (madePrimary)
+            {
+                _primaryHolders.Add(session);
+            }
+
+            if (modeDevice is not null)
+            {
+                _modeSwitchedMonitors[session] = modeDevice;
             }
         }
 
         StatusChanged?.Invoke(this, EventArgs.Empty);
     }
 
-    private void ReleaseModeSwitch(GameSession session)
-    {
-        if (_modeSwitchedMonitors.Remove(session, out var devicePath))
-        {
-            _modeSwitcher.Release(devicePath);
-        }
+    /// <summary>Display changes a session holds. Taken under _gate, released outside it.</summary>
+    private readonly record struct DisplayHold(string? ModeDevicePath, bool Primary);
 
-        if (_primaryHolders.Remove(session))
+    private DisplayHold TakeDisplayHold(GameSession session)
+    {
+        _modeSwitchedMonitors.Remove(session, out var devicePath);
+        return new DisplayHold(devicePath, _primaryHolders.Remove(session));
+    }
+
+    private void ReleaseDisplays(IEnumerable<DisplayHold> holds)
+    {
+        lock (_displayGate)
         {
-            _primarySwitcher?.Release();
+            foreach (var hold in holds)
+            {
+                if (hold.ModeDevicePath is not null)
+                {
+                    _modeSwitcher.Release(hold.ModeDevicePath);
+                }
+
+                if (hold.Primary)
+                {
+                    _primarySwitcher?.Release();
+                }
+            }
         }
     }
 
     private void SafeTick()
     {
+        // Timer callbacks can overlap if a tick is slow; skip rather than queue up behind it.
+        if (!Monitor.TryEnter(_tickGate))
+        {
+            return;
+        }
+
         try
         {
-            Tick();
+            TickCore();
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Routing tick failed");
+        }
+        finally
+        {
+            Monitor.Exit(_tickGate);
         }
     }
 }

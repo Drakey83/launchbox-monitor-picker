@@ -25,14 +25,26 @@ other SDL 1.2 forks. These are most eXoDOS games.
 - For a bigger picture, pick a larger window size in eXo's setup, or enable the game monitor
   resolution switch (for example 640x480).
 
-## The primary display has to change for games to open on the game monitor straight away
+## Games can appear on the main screen for a moment before moving
 
 **Why:** emulators decide where to open before any outside program can react, and almost all of
 them use the primary display. Moving the window afterwards can't stop it from briefly appearing
 on the main screen. The plugin API can't intercept window creation either, and injecting code
 into emulators is out of scope.
 
-**What the app does:**
+**What happened with the primary-display switch (0.2.0-0.2.1, on by default then):** on a real
+5-monitor machine, Windows rearranged other windows for the whole time the game monitor was primary.
+LaunchBox was moved onto the CRT and shrunk, and DOSBox was pushed to a position on no screen while
+the black backdrop covered the CRT. Windows re-applies its remembered window positions whenever the
+layout changes, so this cannot be made reliable. **From 0.2.2 the switch is off by default and
+marked experimental.**
+
+**What the app does instead:** it never changes the display layout. Games are moved onto the game
+monitor as soon as their window appears, and again if they later switch themselves to fullscreen
+on the main screen (eXo's DOSBox does). Expect a game to be visible on the main screen for a second
+or two at launch. For eXoDOS, choosing **windowed** in eXo's setup removes the second jump.
+
+**If you turn the experimental switch on anyway:**
 
 - It makes the game monitor primary just before LaunchBox starts the game. The plugin waits for
   this, up to 4 seconds, and only while the app is running.

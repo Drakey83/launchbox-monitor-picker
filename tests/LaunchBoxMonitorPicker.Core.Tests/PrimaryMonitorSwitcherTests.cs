@@ -120,7 +120,7 @@ public sealed class RoutingEnginePrimaryTests : IDisposable
 
     public RoutingEnginePrimaryTests()
     {
-        _settings = new AppSettings { GameMonitor = MonitorRef.From(_monitors.Monitors[2]) };
+        _settings = new AppSettings { GameMonitor = MonitorRef.From(_monitors.Monitors[2]), MakeGameMonitorPrimary = true };
         _engine = new RoutingEngine(
             () => _settings, _monitors, new FakeWindowService(), new FakeProcessService(),
             new DisplayModeSwitcher(_modes, _monitors, _dir.Combine("m.json"), NullLogger<DisplayModeSwitcher>.Instance),

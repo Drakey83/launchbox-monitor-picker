@@ -262,3 +262,102 @@ public sealed class RoutingEngineEventTests
         Assert.Equal(["Doom"], seen);
     }
 }
+
+/// <summary>Regression tests for the 0.2.0 freeze: the tray (UI thread) and the routing tick deadlocked.</summary>
+public sealed class RoutingEngineConcurrencyTests : IDisposable
+{
+    private readonly TempDir _dir = new();
+
+    public void Dispose() => _dir.Dispose();
+
+    private static async Task<bool> Completes(Task task, TimeSpan timeout) => await Task.WhenAny(task, Task.Delay(timeout)) == task;
+
+    /// <summary>A window service whose window enumeration blocks until released, like a call waiting on a busy thread.</summary>
+    private sealed class BlockingWindowService : IWindowService
+    {
+        public ManualResetEventSlim Entered { get; } = new();
+
+        public ManualResetEventSlim Release { get; } = new();
+
+        public IReadOnlyList<WindowInfo> GetTopLevelWindows()
+        {
+            Entered.Set();
+            Release.Wait(TimeSpan.FromSeconds(30));
+            return [];
+        }
+
+        public WindowInfo? GetWindow(nint handle) => null;
+
+        public bool SetBounds(nint handle, PixelRect bounds) => true;
+
+        public bool ShowNormal(nint handle) => true;
+
+        public bool Maximize(nint handle) => true;
+
+        public bool RemoveFrame(nint handle) => true;
+
+        public bool Raise(nint handle) => true;
+
+        public bool SetTopmost(nint handle, bool topmost) => true;
+
+        public bool SendHotkey(nint handle, FullscreenHotkey hotkey) => true;
+    }
+
+    [Fact]
+    public async Task Tray_status_pause_and_resume_never_wait_for_a_slow_tick()
+    {
+        var monitors = new FakeMonitorService { Monitors = TestMonitors.FiveMonitorSetup() };
+        var processes = new FakeProcessService();
+        processes.Add(100, 1, "LaunchBox.exe", DateTimeOffset.UtcNow.AddHours(-1));
+        processes.Add(200, 100, "dosbox.exe", DateTimeOffset.UtcNow);
+        var windows = new BlockingWindowService();
+        var switcher = new DisplayModeSwitcher(new FakeDisplayModeService(), monitors, _dir.Combine("m.json"), NullLogger<DisplayModeSwitcher>.Instance);
+        using var engine = new RoutingEngine(
+            () => new AppSettings { GameMonitor = MonitorRef.From(monitors.Monitors[2]) },
+            monitors, windows, processes, switcher, new FakeNotifications(), TimeProvider.System, NullLoggerFactory.Instance);
+        engine.HandleMessage(new LaunchEventMessage { Kind = LaunchEventKind.BeforeLaunch, LaunchBoxProcessId = 100, GameTitle = "Prince", TimestampUtc = DateTimeOffset.UtcNow });
+
+        var tick = Task.Run(engine.Tick);
+        Assert.True(windows.Entered.Wait(TimeSpan.FromSeconds(10)), "tick should be inside the window call");
+
+        // While the tick is stuck in an OS call, everything the UI thread does must return at once.
+        var ui = Task.Run(() =>
+        {
+            var games = engine.GetActiveGames();
+            engine.Pause();
+            engine.Resume();
+            return games.Count;
+        });
+        Assert.True(await Completes(ui, TimeSpan.FromSeconds(2)), "UI-thread calls were blocked by the routing tick (deadlock)");
+        Assert.Equal(1, await ui);
+
+        windows.Release.Set();
+        Assert.True(await Completes(tick, TimeSpan.FromSeconds(10)));
+    }
+
+    [Fact]
+    public async Task Exit_event_is_handled_after_a_slow_tick_and_restores_displays()
+    {
+        var monitors = new FakeMonitorService { Monitors = TestMonitors.FiveMonitorSetup() };
+        var processes = new FakeProcessService();
+        var windows = new BlockingWindowService();
+        var topology = new FakeTopologyService();
+        var switcher = new DisplayModeSwitcher(new FakeDisplayModeService(), monitors, _dir.Combine("m.json"), NullLogger<DisplayModeSwitcher>.Instance);
+        using var engine = new RoutingEngine(
+            () => new AppSettings { GameMonitor = MonitorRef.From(monitors.Monitors[2]), MakeGameMonitorPrimary = true },
+            monitors, windows, processes, switcher, new FakeNotifications(), TimeProvider.System, NullLoggerFactory.Instance,
+            null, new PrimaryMonitorSwitcher(topology, _dir.Combine("p.json"), NullLogger<PrimaryMonitorSwitcher>.Instance));
+        engine.HandleMessage(new LaunchEventMessage { Kind = LaunchEventKind.BeforeLaunch, LaunchBoxProcessId = 100, TimestampUtc = DateTimeOffset.UtcNow });
+        processes.Add(200, 100, "dosbox.exe", DateTimeOffset.UtcNow);
+
+        var tick = Task.Run(engine.Tick);
+        Assert.True(windows.Entered.Wait(TimeSpan.FromSeconds(10)));
+        var exit = Task.Run(() => engine.HandleMessage(new LaunchEventMessage { Kind = LaunchEventKind.Exited, LaunchBoxProcessId = 100 }));
+
+        windows.Release.Set();
+        Assert.True(await Completes(exit, TimeSpan.FromSeconds(10)), "exit was never handled");
+        Assert.True(await Completes(tick, TimeSpan.FromSeconds(10)));
+        Assert.Equal("Restore", topology.Calls[^1]);
+        Assert.Empty(engine.GetActiveGames());
+    }
+}

@@ -137,12 +137,12 @@ public sealed record AppSettings
     public int WindowSearchTimeoutSeconds { get; init; } = 180;
 
     /// <summary>
-    /// Make the game monitor the Windows primary display while a game runs, so every emulator opens
-    /// directly on it (including fullscreen SDL 1.2 DOSBox, which always uses the primary display).
-    /// Temporary: the saved layout is restored when the game exits, after a crash on the next start,
-    /// and by Windows on reboot.
+    /// Experimental, off by default. Makes the game monitor the Windows primary display while a game
+    /// runs. Windows then rearranges other windows (LaunchBox included) and keeps re-positioning them
+    /// for the whole game, which in practice moved LaunchBox and the game to the wrong places
+    /// (see docs/known-limitations.md). Kept only for setups where it is known to behave.
     /// </summary>
-    public bool MakeGameMonitorPrimary { get; init; } = true;
+    public bool MakeGameMonitorPrimary { get; init; }
 
     /// <summary>Re-apply placement if the emulator moves its own window off the game monitor.</summary>
     public bool KeepWindowOnGameMonitor { get; init; } = true;

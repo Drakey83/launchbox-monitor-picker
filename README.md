@@ -35,9 +35,8 @@ marked but never chosen for you.
 
 1. **The plugin.** A small LaunchBox plugin tells the app when a game is about to start, when it
    has started, and when it exits.
-2. **Before the game starts,** the app makes your game monitor the Windows primary display.
-   Emulators open on the primary display, so the game opens **directly on the game monitor**: it
-   never shows on your main screen first. The change is temporary.
+2. **The game starts as usual.** The app never changes your display layout. The primary-display switch
+   is experimental and off by default; see the limitations doc.
 3. **The app finds the game's window** and makes it fullscreen on the game monitor:
    - Emulators whose fullscreen follows their window (DOSBox Staging, DOSBox-X, ScummVM, DREAMM)
      use their own fullscreen.
@@ -45,8 +44,8 @@ marked but never chosen for you.
    - Emulators that refuse to be resized (DOSBox 0.74 and other SDL 1.2 builds) are centred on a
      black backdrop, so they still fill the screen, letterboxed.
    - Fullscreen games stay on top of that monitor's taskbar.
-4. **When the game exits,** your display layout and any resolution change are restored. Windows the
-   display change moved are put back. LaunchBox is never touched while a game runs.
+4. **When the game exits,** any resolution change is restored. LaunchBox is never touched while a game
+   runs.
 
 Monitors are identified by their hardware ID (EDID and device path), not by Windows' display
 numbers, so unplugging a monitor or updating a driver doesn't mix them up. Nothing assumes a

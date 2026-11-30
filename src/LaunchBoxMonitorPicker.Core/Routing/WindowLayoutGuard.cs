@@ -42,6 +42,33 @@ public sealed class WindowLayoutGuard
     }
 
     /// <summary>
+    /// Right after the primary display changed, every monitor's desktop coordinates moved by
+    /// (-<paramref name="originX"/>, -<paramref name="originY"/>) (the new primary's old position).
+    /// Windows may also shuffle windows between monitors (for example LaunchBox onto the new primary).
+    /// This puts every recorded window back on the physical monitor it was on, at the same place,
+    /// in the new coordinates. Returns how many windows were moved.
+    /// </summary>
+    public int RehomeAfterPrimaryChange(int originX, int originY)
+    {
+        var moved = 0;
+        foreach (var (handle, before) in _snapshot)
+        {
+            var expected = before.Bounds with { X = before.Bounds.X - originX, Y = before.Bounds.Y - originY };
+            if (PutBack(handle, before, expected))
+            {
+                moved++;
+            }
+        }
+
+        if (moved > 0)
+        {
+            _logger.LogInformation("Kept {Count} window(s) on their own monitors after the display change", moved);
+        }
+
+        return moved;
+    }
+
+    /// <summary>
     /// Moves windows back where <see cref="Capture"/> found them. Windows that were closed, or that are
     /// now minimized, are left alone. Returns how many windows were put back.
     /// </summary>
@@ -50,25 +77,10 @@ public sealed class WindowLayoutGuard
         var restored = 0;
         foreach (var (handle, before) in _snapshot)
         {
-            var now = _windows.GetWindow(handle);
-            if (now is null || now.IsMinimized || !now.IsVisible || now.Bounds.ApproximatelyEquals(before.Bounds))
+            if (PutBack(handle, before, before.Bounds))
             {
-                continue;
+                restored++;
             }
-
-            if (before.IsMaximized)
-            {
-                // Put the restored window on its original monitor, then maximize it there again.
-                _windows.ShowNormal(handle);
-                _windows.SetBounds(handle, Shrink(before.Bounds));
-                _windows.Maximize(handle);
-            }
-            else
-            {
-                _windows.SetBounds(handle, before.Bounds);
-            }
-
-            restored++;
         }
 
         if (restored > 0)
@@ -78,6 +90,29 @@ public sealed class WindowLayoutGuard
 
         _snapshot = [];
         return restored;
+    }
+
+    private bool PutBack(nint handle, WindowInfo before, PixelRect expected)
+    {
+        var now = _windows.GetWindow(handle);
+        if (now is null || now.IsMinimized || !now.IsVisible || now.Bounds.ApproximatelyEquals(expected))
+        {
+            return false;
+        }
+
+        if (before.IsMaximized)
+        {
+            // Put the window on its original monitor, then maximize it there again.
+            _windows.ShowNormal(handle);
+            _windows.SetBounds(handle, Shrink(expected));
+            _windows.Maximize(handle);
+        }
+        else
+        {
+            _windows.SetBounds(handle, expected);
+        }
+
+        return true;
     }
 
     private bool IsGuarded(WindowInfo w) =>

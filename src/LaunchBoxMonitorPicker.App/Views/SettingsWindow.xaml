@@ -25,8 +25,8 @@
               <TextBlock Text="Games open:" VerticalAlignment="Center" Width="230" />
               <ComboBox x:Name="DefaultPresentation" Width="200" />
             </StackPanel>
-            <CheckBox x:Name="MakePrimary" Content="Open games directly on the game monitor (it becomes the primary display while a game runs)" />
-            <TextBlock Style="{StaticResource Hint}" Margin="20,0,0,6" Text="Recommended. Emulators start on the primary display, so this makes games open on the game monitor instead of appearing on the main screen first. Your normal layout comes back when the game exits." />
+            <CheckBox x:Name="MakePrimary" Content="Experimental: make the game monitor the primary display while a game runs" />
+            <TextBlock Style="{StaticResource Hint}" Margin="20,0,0,6" Text="Not recommended. Windows rearranges other windows, LaunchBox included, while the primary display is changed, and it can push the game off the screen. Leave this off unless you have tested it on your setup." />
             <CheckBox x:Name="KeepOnMonitor" Content="Move the game back if it leaves the game monitor or is resized by the emulator" />
             <StackPanel Orientation="Horizontal" Margin="0,4">
               <TextBlock Text="Wait for the game window up to:" VerticalAlignment="Center" Width="230" />

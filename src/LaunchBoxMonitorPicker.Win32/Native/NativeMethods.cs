@@ -329,8 +329,9 @@ internal static class NativeMethods
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     public static extern int GetClassName(nint hWnd, char[] lpClassName, int nMaxCount);
 
+    /// <summary>Reads the stored title without sending WM_GETTEXT, so it never waits on the window's thread.</summary>
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-    public static extern int GetWindowText(nint hWnd, char[] lpString, int nMaxCount);
+    public static extern int InternalGetWindowText(nint hWnd, char[] pString, int cchMaxCount);
 
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]

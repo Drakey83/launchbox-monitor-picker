@@ -91,7 +91,8 @@ public sealed class GameSession
     private int _corrections;
     private DateTimeOffset _lastCorrectionAt;
     private DateTimeOffset? _processesGoneSince;
-    private bool _endRequested;
+    private volatile bool _endRequested;
+    private volatile bool _suspended;
     private bool _sizeLocked;
     private IDisposable? _backdrop;
     private nint _topmostWindow;
@@ -147,7 +148,11 @@ public sealed class GameSession
     public string? EmulatorName => _game?.Profile?.Name;
 
     /// <summary>When true, the session keeps tracking the game (for exit) but makes no window changes.</summary>
-    public bool Suspended { get; set; }
+    public bool Suspended
+    {
+        get => _suspended;
+        set => _suspended = value;
+    }
 
     public bool IsEnded => State == GameSessionState.Ended;
 
@@ -484,6 +489,23 @@ public sealed class GameSession
         var target = CurrentTarget();
         if (target is null)
         {
+            return;
+        }
+
+        // The emulator switched itself to fullscreen after it was placed (eXo's DOSBox does this once
+        // its configuration has loaded). SDL 1.2 fullscreen always lands on the primary display, so
+        // leave fullscreen and place the window again, the same way as at launch.
+        var fullscreenElsewhere = MonitorFilledBy(window.Bounds);
+        if (fullscreenElsewhere is not null &&
+            !string.Equals(fullscreenElsewhere.DevicePath, target.DevicePath, StringComparison.OrdinalIgnoreCase) &&
+            _corrections < _options.MaxCorrections)
+        {
+            _corrections++;
+            _lastCorrectionAt = now;
+            _logger.LogInformation("Game went fullscreen on {Monitor}; moving it back to the game monitor", fullscreenElsewhere.DisplayLabel);
+            _usingBorderless = false;
+            _sizeLocked = false;
+            BeginPlacement(window, now);
             return;
         }
 

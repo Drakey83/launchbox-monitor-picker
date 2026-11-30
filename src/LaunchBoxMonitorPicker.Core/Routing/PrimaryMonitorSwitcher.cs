@@ -75,6 +75,7 @@ public sealed class PrimaryMonitorSwitcher
             {
                 _users = 1;
                 _logger.LogInformation("{Monitor} is the primary display while the game runs", monitor.DisplayLabel);
+                KeepWindowsOnTheirMonitors(monitor);
                 return true;
             }
 
@@ -132,6 +133,28 @@ public sealed class PrimaryMonitorSwitcher
             return true;
         }
     }
+
+    /// <summary>
+    /// Windows moves other applications' windows when the primary display changes (LaunchBox can land
+    /// on the game monitor). Give it a moment to finish, then put every window back on its own
+    /// monitor, twice, because Windows can apply its own placement a little later.
+    /// </summary>
+    private void KeepWindowsOnTheirMonitors(MonitorInfo newPrimary)
+    {
+        if (_layoutGuard is null)
+        {
+            return;
+        }
+
+        foreach (var delay in RehomeDelays)
+        {
+            Thread.Sleep(delay);
+            _layoutGuard.RehomeAfterPrimaryChange(newPrimary.Bounds.X, newPrimary.Bounds.Y);
+        }
+    }
+
+    /// <summary>Waits before each put-back after the switch. Part of the bounded launch wait (about 1 s in total).</summary>
+    public IReadOnlyList<TimeSpan> RehomeDelays { get; init; } = [TimeSpan.FromMilliseconds(350), TimeSpan.FromMilliseconds(650)];
 
     private void ScheduleWindowRestore()
     {

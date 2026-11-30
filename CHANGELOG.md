@@ -6,6 +6,25 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-11-29
+
+### Fixed
+
+- **The app could freeze when a game started.** The routing tick and the tray icon deadlocked, so the
+  game was never placed and the display layout was not restored on exit. Locking was redesigned so
+  the tray never waits on window or display work, and window titles are now read without sending
+  messages to any window. Regression tests reproduce the freeze.
+- A game that switches itself to fullscreen on the main screen after being placed is brought back to
+  the game monitor. eXo's DOSBox does this a few seconds after it starts.
+
+### Changed
+
+- **The "make the game monitor the primary display" switch is now off by default and marked
+  experimental.** With it on, Windows rearranged other windows during the game: LaunchBox was
+  moved onto the CRT and shrunk, and the game was pushed off screen. With it off, the display layout
+  is never changed. Games are moved onto the game monitor as soon as they appear, so they can be
+  visible on the main screen for a moment first.
+
 ## [0.2.1] - 2026-11-29
 
 ### Fixed
@@ -67,7 +86,8 @@ All notable changes to this project are documented here. The format follows
 - Rolling log files in `%APPDATA%\LaunchBoxMonitorPicker\logs`.
 - CI on Windows; an Inno Setup installer and a portable zip on tagged releases.
 
-[Unreleased]: https://github.com/Drakey83/launchbox-monitor-picker/compare/v0.2.1...HEAD
+[Unreleased]: https://github.com/Drakey83/launchbox-monitor-picker/compare/v0.2.2...HEAD
+[0.2.2]: https://github.com/Drakey83/launchbox-monitor-picker/releases/tag/v0.2.2
 [0.2.1]: https://github.com/Drakey83/launchbox-monitor-picker/releases/tag/v0.2.1
 [0.2.0]: https://github.com/Drakey83/launchbox-monitor-picker/releases/tag/v0.2.0
 [0.1.0]: https://github.com/Drakey83/launchbox-monitor-picker/releases/tag/v0.1.0

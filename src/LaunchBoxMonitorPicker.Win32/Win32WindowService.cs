@@ -193,7 +193,7 @@ public sealed class Win32WindowService : IWindowService
             Handle = handle,
             ProcessId = (int)pid,
             ClassName = ReadString(handle, GetClassName, 256),
-            Title = ReadString(handle, GetWindowText, 512),
+            Title = ReadString(handle, InternalGetWindowText, 512),
             Bounds = PixelRect.FromEdges(rect.left, rect.top, rect.right, rect.bottom),
             IsVisible = IsWindowVisible(handle) && !cloaked,
             IsMinimized = IsIconic(handle),

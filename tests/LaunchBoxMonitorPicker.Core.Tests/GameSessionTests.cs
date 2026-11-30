@@ -551,4 +551,29 @@ public class GameSessionTests
         Assert.Single(_windows.Calls, c => c == $"Raise {GameWindow}");
         Assert.DoesNotContain(_windows.Calls, c => c.StartsWith("Topmost", StringComparison.Ordinal));
     }
+
+    [Fact]
+    public void Game_that_goes_fullscreen_on_the_main_screen_after_placement_is_brought_back()
+    {
+        // eXo's DOSBox opens windowed, is placed on the CRT, then switches itself to fullscreen once its
+        // configuration loads. SDL 1.2 fullscreen lands on the primary display.
+        _windows.OnHotkey = (_, _) => new PixelRect(1400, 480, 640, 400); // Alt+Enter: back to a window
+        var session = CreateSession();
+        LaunchEmulator(Dosbox074, new PixelRect(1400, 480, 640, 480));
+        Run(session, _time, TimeSpan.FromSeconds(3));
+        Assert.Equal(GameSessionState.Placed, session.State);
+
+        _windows.Update(GameWindow, w => w with { Bounds = Primary.Bounds, HasFrame = false });
+        Run(session, _time, TimeSpan.FromSeconds(5));
+
+        Assert.Equal(GameSessionState.Placed, session.State);
+        Assert.Equal(Crt.Bounds, _windows.Get(GameWindow).Bounds);
+        Assert.Contains($"Hotkey {GameWindow} AltEnter", _windows.Calls);
+    }
+
+    [Fact]
+    public void Primary_display_switch_is_off_by_default()
+    {
+        Assert.False(new AppSettings().MakeGameMonitorPrimary);
+    }
 }
