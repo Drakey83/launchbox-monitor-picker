@@ -265,25 +265,63 @@ static LPCSTR RedirectA(LPCSTR device) { return (device == NULL || device[0] == 
 /* (Without LBMP_GAME_DEVICE these leave the call unchanged.) */
 static LPCWSTR RedirectW(LPCWSTR device) { return (device == NULL || device[0] == 0) && g_deviceW[0] ? g_deviceW : device; }
 
-static LONG WINAPI HookChangeA(DEVMODEA *mode, DWORD flags) { return RealChangeExA(RedirectA(NULL), mode, NULL, flags, NULL); }
-static LONG WINAPI HookChangeW(DEVMODEW *mode, DWORD flags) { return RealChangeExW(RedirectW(NULL), mode, NULL, flags, NULL); }
-static LONG WINAPI HookChangeExA(LPCSTR d, DEVMODEA *m, HWND h, DWORD f, LPVOID p) { return RealChangeExA(RedirectA(d), m, h, f, p); }
-static LONG WINAPI HookChangeExW(LPCWSTR d, DEVMODEW *m, HWND h, DWORD f, LPVOID p) { return RealChangeExW(RedirectW(d), m, h, f, p); }
-static BOOL WINAPI HookEnumA(LPCSTR d, DWORD i, DEVMODEA *m) { return RealEnumA(RedirectA(d), i, m); }
-static BOOL WINAPI HookEnumW(LPCWSTR d, DWORD i, DEVMODEW *m) { return RealEnumW(RedirectW(d), i, m); }
+static void InvalidateScreenSize(void);
+static LONG WINAPI HookChangeA(DEVMODEA *mode, DWORD flags) { InvalidateScreenSize(); return RealChangeExA(RedirectA(NULL), mode, NULL, flags, NULL); }
+static LONG WINAPI HookChangeW(DEVMODEW *mode, DWORD flags) { InvalidateScreenSize(); return RealChangeExW(RedirectW(NULL), mode, NULL, flags, NULL); }
+static LONG WINAPI HookChangeExA(LPCSTR d, DEVMODEA *m, HWND h, DWORD f, LPVOID p) { InvalidateScreenSize(); return RealChangeExA(RedirectA(d), m, h, f, p); }
+static LONG WINAPI HookChangeExW(LPCWSTR d, DEVMODEW *m, HWND h, DWORD f, LPVOID p) { InvalidateScreenSize(); return RealChangeExW(RedirectW(d), m, h, f, p); }
+static volatile LONG g_modeLookups;
+static BOOL WINAPI HookEnumA(LPCSTR d, DWORD i, DEVMODEA *m) { InterlockedIncrement(&g_modeLookups); return RealEnumA(RedirectA(d), i, m); }
+static BOOL WINAPI HookEnumW(LPCWSTR d, DWORD i, DEVMODEW *m) { InterlockedIncrement(&g_modeLookups); return RealEnumW(RedirectW(d), i, m); }
 
 /* "How big is the screen?" means the primary display to Windows; answer with the game monitor's
-   current size. DOSBox 0.74 uses this for fullresolution=desktop (0x0), which eXo configures. */
+   current size. DOSBox 0.74 uses this for fullresolution=desktop (0x0), which eXo configures.
+
+   The answer is cached. Reading a monitor's current mode goes to the graphics driver and can take
+   milliseconds with several monitors connected, while programs ask for the screen size often (SDL
+   and DOSBox do, during play): asking the driver every time stalled DOSBox, heard as stuttering
+   music and seen as uneven game speed. The cache is refreshed after a mode change made through this
+   hook, and at most every 2 seconds otherwise. */
+static volatile LONG g_screenQueries, g_driverLookups, g_slowLookups, g_worstLookupUs;
+static int g_cachedScreenW, g_cachedScreenH;
+static volatile LONGLONG g_screenCachedAt; /* GetTickCount64() value; 0 = not cached */
+
+static void InvalidateScreenSize(void) { InterlockedExchange64(&g_screenCachedAt, 0); }
+
 static int WINAPI HookGetSystemMetrics(int index)
 {
     if (index == SM_CXSCREEN || index == SM_CYSCREEN)
     {
-        DEVMODEW mode;
-        ZeroMemory(&mode, sizeof(mode));
-        mode.dmSize = sizeof(mode);
-        if (RealEnumW(g_deviceW, ENUM_CURRENT_SETTINGS, &mode))
-            return index == SM_CXSCREEN ? (int)mode.dmPelsWidth : (int)mode.dmPelsHeight;
-        return index == SM_CXSCREEN ? TargetWidth() : TargetHeight();
+        ULONGLONG now = GetTickCount64();
+        LONGLONG cachedAt = InterlockedCompareExchange64(&g_screenCachedAt, 0, 0); /* atomic read, also on x86 */
+        InterlockedIncrement(&g_screenQueries);
+        if (cachedAt == 0 || now - (ULONGLONG)cachedAt > 2000)
+        {
+            DEVMODEW mode;
+            LARGE_INTEGER before, after, freq;
+            LONG micros;
+            ZeroMemory(&mode, sizeof(mode));
+            mode.dmSize = sizeof(mode);
+            QueryPerformanceCounter(&before);
+            if (RealEnumW(g_deviceW, ENUM_CURRENT_SETTINGS, &mode))
+            {
+                g_cachedScreenW = (int)mode.dmPelsWidth;
+                g_cachedScreenH = (int)mode.dmPelsHeight;
+            }
+            else
+            {
+                g_cachedScreenW = TargetWidth();
+                g_cachedScreenH = TargetHeight();
+            }
+            QueryPerformanceCounter(&after);
+            QueryPerformanceFrequency(&freq);
+            micros = (LONG)((after.QuadPart - before.QuadPart) * 1000000 / freq.QuadPart);
+            InterlockedIncrement(&g_driverLookups);
+            if (micros > 2000) InterlockedIncrement(&g_slowLookups);
+            if (micros > g_worstLookupUs) InterlockedExchange(&g_worstLookupUs, micros);
+            InterlockedExchange64(&g_screenCachedAt, (LONGLONG)(now == 0 ? 1 : now));
+        }
+        return index == SM_CXSCREEN ? g_cachedScreenW : g_cachedScreenH;
     }
 
     return GetSystemMetrics(index);
@@ -514,8 +552,8 @@ static int g_audioFreq, g_audioSamples;
 
 /* Emulation thread. */
 static LARGE_INTEGER g_lastPoll, g_emuWindowStart;
-static LONG g_polls, g_stalls, g_lateSleeps, g_lockWaits;
-static double g_worstStallMs, g_worstSleepOverMs, g_worstLockMs;
+static LONG g_polls, g_stalls, g_lateSleeps, g_lockWaits, g_slowPolls;
+static double g_worstStallMs, g_worstSleepOverMs, g_worstLockMs, g_worstPollMs;
 
 /* Sound thread. */
 static LARGE_INTEGER g_lastCallback;
@@ -526,19 +564,22 @@ static double ElapsedMs(LONGLONG ticks) { return ticks * 1000.0 / g_freq.QuadPar
 
 static void WriteEmulationLine(double seconds)
 {
-    WCHAR line[700];
+    WCHAR line[900];
     SYSTEMTIME now;
     GetLocalTime(&now);
-    wsprintfW(line, L"%04d-%02d-%02d %02d:%02d:%02d pid %lu: emulation: input checks %d/s, stalls over 20 ms: %ld (worst %d ms), sleeps late by over 5 ms: %ld (worst %d ms), sound-lock waits over 2 ms: %ld (worst %d ms) | sound: %ld buffers (%d samples @ %d Hz), dropouts: %ld, late buffers: %ld, worst gap %ld ms, worst fill %ld ms\r\n",
+    wsprintfW(line, L"%04d-%02d-%02d %02d:%02d:%02d pid %lu: emulation: input checks %d/s, stalls over 20 ms: %ld (worst %d ms), window messages over 5 ms: %ld (worst %d ms), sleeps late by over 5 ms: %ld (worst %d ms), sound-lock waits over 2 ms: %ld (worst %d ms) | sound: %ld buffers (%d samples @ %d Hz), dropouts: %ld, late buffers: %ld, worst gap %ld ms, worst fill %ld ms | screen-size asks: %ld (driver lookups %ld, slow %ld, worst %ld us), mode lookups by the game: %ld\r\n",
         now.wYear, now.wMonth, now.wDay, now.wHour, now.wMinute, now.wSecond, GetCurrentProcessId(),
-        (int)(g_polls / seconds + 0.5), g_stalls, (int)(g_worstStallMs + 0.5), g_lateSleeps, (int)(g_worstSleepOverMs + 0.5),
+        (int)(g_polls / seconds + 0.5), g_stalls, (int)(g_worstStallMs + 0.5), g_slowPolls, (int)(g_worstPollMs + 0.5), g_lateSleeps, (int)(g_worstSleepOverMs + 0.5),
         g_lockWaits, (int)(g_worstLockMs + 0.5),
-        g_callbacks, g_audioSamples, g_audioFreq, g_dropouts, g_lateCallbacks, g_worstCallbackGapMs, g_worstCallbackMs);
+        g_callbacks, g_audioSamples, g_audioFreq, g_dropouts, g_lateCallbacks, g_worstCallbackGapMs, g_worstCallbackMs,
+        g_screenQueries, g_driverLookups, g_slowLookups, g_worstLookupUs, g_modeLookups);
     AppendTimingLog(line);
-    g_polls = 0; g_stalls = 0; g_lateSleeps = 0; g_lockWaits = 0;
-    g_worstStallMs = 0; g_worstSleepOverMs = 0; g_worstLockMs = 0;
+    g_polls = 0; g_stalls = 0; g_lateSleeps = 0; g_lockWaits = 0; g_slowPolls = 0;
+    g_worstStallMs = 0; g_worstSleepOverMs = 0; g_worstLockMs = 0; g_worstPollMs = 0;
     InterlockedExchange(&g_callbacks, 0); InterlockedExchange(&g_dropouts, 0); InterlockedExchange(&g_lateCallbacks, 0);
     InterlockedExchange(&g_worstCallbackGapMs, 0); InterlockedExchange(&g_worstCallbackMs, 0);
+    InterlockedExchange(&g_screenQueries, 0); InterlockedExchange(&g_driverLookups, 0); InterlockedExchange(&g_slowLookups, 0);
+    InterlockedExchange(&g_worstLookupUs, 0); InterlockedExchange(&g_modeLookups, 0);
 }
 
 static int __cdecl HookSdlPollEvent(void *event)
@@ -560,7 +601,18 @@ static int __cdecl HookSdlPollEvent(void *event)
         WriteEmulationLine(ElapsedMs(now.QuadPart - g_emuWindowStart.QuadPart) / 1000.0);
         g_emuWindowStart = now;
     }
-    return RealSdlPollEvent(event);
+    {
+        /* SDL_PollEvent also runs the window's message loop: time spent here is window messages. */
+        LARGE_INTEGER after;
+        int result = RealSdlPollEvent(event);
+        double inside;
+        QueryPerformanceCounter(&after);
+        inside = ElapsedMs(after.QuadPart - now.QuadPart);
+        if (inside > 5.0) g_slowPolls++;
+        if (inside > g_worstPollMs) g_worstPollMs = inside;
+        g_lastPoll = after;
+        return result;
+    }
 }
 
 static void __cdecl HookSdlDelay(unsigned int ms)

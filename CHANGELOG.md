@@ -6,6 +6,19 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.4.8] - 2026-11-30
+
+### Changed
+
+- The game monitor's size, which the hook reports to games that ask for "the screen size", is now
+  cached instead of read from the graphics driver on every request.
+
+### Added
+
+- `game-timing.log` also records the time DOSBox spends handling window messages, how often games
+  ask for the screen size, and how long the driver lookups take. Used to find the stutter that
+  appears only while the app routes a DOSBox game.
+
 ## [0.4.7] - 2026-11-30
 
 ### Added
@@ -216,7 +229,8 @@ All notable changes to this project are documented here. The format follows
 - Rolling log files in `%APPDATA%\LaunchBoxMonitorPicker\logs`.
 - CI on Windows; an Inno Setup installer and a portable zip on tagged releases.
 
-[Unreleased]: https://github.com/Drakey83/launchbox-monitor-picker/compare/v0.4.7...HEAD
+[Unreleased]: https://github.com/Drakey83/launchbox-monitor-picker/compare/v0.4.8...HEAD
+[0.4.8]: https://github.com/Drakey83/launchbox-monitor-picker/releases/tag/v0.4.8
 [0.4.7]: https://github.com/Drakey83/launchbox-monitor-picker/releases/tag/v0.4.7
 [0.4.6]: https://github.com/Drakey83/launchbox-monitor-picker/releases/tag/v0.4.6
 [0.4.5]: https://github.com/Drakey83/launchbox-monitor-picker/releases/tag/v0.4.5
