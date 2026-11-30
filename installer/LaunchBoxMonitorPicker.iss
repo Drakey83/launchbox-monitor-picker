@@ -50,11 +50,15 @@ Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription:
 
 [Run]
 Filename: "{app}\{#AppExe}"; Description: "Start {#AppName} now"; Flags: nowait postinstall skipifsilent
+; After a silent install (an in-app update), start the new version in the tray.
+Filename: "{app}\{#AppExe}"; Parameters: "--background"; Flags: nowait; Check: WizardSilent
 
 [UninstallRun]
 ; Stop the tray app so its files can be removed. Its exit restores any display change it made.
 Filename: "{cmd}"; Parameters: "/C taskkill /IM {#AppExe} /F"; Flags: runhidden; RunOnceId: "StopApp"
 
 [Registry]
+; Lets the LaunchBox plugin find and start the app (the app also writes this every time it starts).
+Root: HKCU; Subkey: "Software\LaunchBoxMonitorPicker"; ValueType: string; ValueName: "ExePath"; ValueData: "{app}\{#AppExe}"; Flags: uninsdeletekey
 ; Remove the optional start-with-Windows entry on uninstall (the app creates it only if the user asks).
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "LaunchBoxMonitorPicker"; Flags: uninsdeletevalue

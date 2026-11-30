@@ -121,6 +121,9 @@ public sealed record AppSettings
     /// <summary>Start the app when Windows starts. Off by default.</summary>
     public bool StartWithWindows { get; init; }
 
+    /// <summary>Offer pre-release versions when checking for updates (all 0.x releases are pre-releases).</summary>
+    public bool IncludePreReleaseUpdates { get; init; } = true;
+
     /// <summary>Write debug-level log entries.</summary>
     public bool DebugLogging { get; init; }
 

@@ -6,6 +6,21 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-11-29
+
+### Added
+
+- **Starts automatically with LaunchBox.** The plugin starts the app in the tray whenever LaunchBox
+  or Big Box starts. If the app was closed, launching a game starts it again, and that game is
+  still routed (the launch waits up to 3 s). The setting "Start automatically when LaunchBox
+  starts" is on by default. "Start with Windows" is still available.
+- When LaunchBox or Big Box starts, the app moves it to the frontend monitor, even if you opened it
+  directly rather than from the tray.
+- **Check for updates** in Settings → About and in the tray menu. It checks GitHub Releases only
+  when you click it, downloads the installer, verifies it against the release's `SHA256SUMS.txt`,
+  installs it silently and restarts the app. Portable copies get a link to the new zip instead.
+- Releases now include `SHA256SUMS.txt`.
+
 ## [0.1.0] - 2026-11-29
 
 ### Added
@@ -36,5 +51,6 @@ All notable changes to this project are documented here. The format follows
 - Rolling log files in `%APPDATA%\LaunchBoxMonitorPicker\logs`.
 - CI on Windows; an Inno Setup installer and a portable zip on tagged releases.
 
-[Unreleased]: https://github.com/Drakey83/launchbox-monitor-picker/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/Drakey83/launchbox-monitor-picker/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/Drakey83/launchbox-monitor-picker/releases/tag/v0.2.0
 [0.1.0]: https://github.com/Drakey83/launchbox-monitor-picker/releases/tag/v0.1.0

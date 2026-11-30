@@ -57,4 +57,11 @@ if (-not $iscc -or -not (Test-Path $iscc)) {
 
 & $iscc "/DAppVersion=$Version" "/DPublishDir=$publish" "/DOutputDir=$artifacts" (Join-Path $root 'installer/LaunchBoxMonitorPicker.iss')
 if ($LASTEXITCODE -ne 0) { throw 'Inno Setup failed' }
+
+# sha256sum-format checksums; the in-app updater refuses an installer that does not match.
+$sums = Get-ChildItem $artifacts -File | Where-Object { $_.Name -like "LaunchBoxMonitorPicker-$Version-*" } | ForEach-Object {
+    "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant())  $($_.Name)"
+}
+Set-Content -Path (Join-Path $artifacts 'SHA256SUMS.txt') -Value $sums -Encoding ascii
+Write-Host "Checksums: $(Join-Path $artifacts 'SHA256SUMS.txt')"
 Write-Host "Installer: $(Join-Path $artifacts "LaunchBoxMonitorPicker-$Version-setup.exe")"

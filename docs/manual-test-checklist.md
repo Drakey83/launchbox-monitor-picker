@@ -92,7 +92,28 @@ Before starting, open **Settings → General**, turn on **Detailed (debug) loggi
 - [ ] Reboot during a game with the mode switch active. After the reboot, the normal mode and
       layout are in place.
 
-## 9. Housekeeping
+## 9. Automatic start with LaunchBox
+
+- [ ] Exit the app from the tray. Open LaunchBox directly (not from the tray). The app appears in
+      the tray within a few seconds, and LaunchBox moves to the frontend monitor.
+- [ ] Repeat with Big Box.
+- [ ] With the app running, open a second eXo collection's LaunchBox. It moves to the frontend
+      monitor, and no second copy of the app starts.
+- [ ] Exit the app while LaunchBox is open, then launch a game. The app starts, and the game still
+      opens on the game monitor.
+- [ ] Turn off "Start automatically when LaunchBox starts", exit the app, then open LaunchBox. The
+      app does not start.
+
+## 10. Updates
+
+- [ ] Installed copy: tray → **Check for Updates...** finds the newer release and shows its notes.
+      **Download and install** closes the app, installs silently and restarts it in the tray. About
+      then shows the new version.
+- [ ] Portable copy: the check shows a link to the release page instead of installing.
+- [ ] Offline: the check reports that it could not check, and nothing breaks.
+- [ ] When already up to date, the check says so.
+
+## 11. Housekeeping
 
 - [ ] Start with Windows on, then reboot. The app starts in the tray and does not start LaunchBox.
 - [ ] Settings → LaunchBox → Remove plugin (with LaunchBox closed) removes the folder.

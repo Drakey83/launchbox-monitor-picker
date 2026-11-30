@@ -13,7 +13,8 @@ platform. It isn't tied to DOSBox: it handles whatever emulator LaunchBox starts
 DOSBox 0.74, DOSBox ECE, DOSBox Staging, DOSBox-X, ScummVM, RetroArch, MAME, 86Box, PCBox and
 DREAMM.
 
-It runs only on your computer: no telemetry, no ads, no network connections.
+It runs only on your computer: no telemetry and no ads. The only network connection it ever makes
+is when you click **Check for updates**.
 
 ## How it works
 
@@ -58,10 +59,25 @@ unplugged, games open on the primary monitor, you get a notification, and nothin
 
 ## Use
 
+- **You don't need to start the app yourself.** Once the plugin is installed, opening LaunchBox or
+  Big Box starts the app in the tray and moves LaunchBox to its monitor. If the app was closed,
+  launching a game starts it again. You can also turn on **Start with Windows** in Settings.
 - **Start LaunchBox** from the tray menu, or let the app start it when it launches (a setting).
 - Launch any game as usual. It opens on the game monitor.
 - The tray menu has **Pause Routing** / **Resume Routing** (games open where they normally would),
-  **Open Settings**, **Open Log Folder** and **Exit**.
+  **Open Settings**, **Check for Updates...**, **Open Log Folder** and **Exit**.
+
+## Updating
+
+Click **Check for Updates...** in the tray menu, or **Check for updates** in Settings → About. If a
+newer version is available, click **Download and install**:
+
+1. The installer is downloaded.
+2. It is checked against the release's SHA-256 checksum.
+3. It is installed silently.
+4. The app restarts in the tray.
+
+The portable version shows a link to the new zip instead. Updates are never checked automatically.
 
 ## Settings
 
@@ -70,11 +86,12 @@ Settings are saved in `%APPDATA%\LaunchBoxMonitorPicker\settings.json`.
 
 | Tab | What you can change |
 |---|---|
-| General | Fullscreen or windowed by default. Open games directly on the game monitor (primary-display switch, on by default). Keep the game on its monitor. How long to wait for the game window. Start with Windows (off by default). Start LaunchBox with the app. Debug logging. |
+| General | Start automatically when LaunchBox starts (on by default). Fullscreen or windowed by default. Open games directly on the game monitor (primary-display switch, on by default). Keep the game on its monitor. How long to wait for the game window. Start with Windows (off by default). Start LaunchBox with the app. Debug logging. |
 | Monitors | Frontend and game monitors, with Test buttons. Optional resolution switch for the game monitor while a game runs, for example 640x480 at 60 Hz on a CRT (off by default, always restored, even after a crash). |
 | LaunchBox | Which LaunchBox or Big Box to start. Install, update or remove the plugin in each detected LaunchBox. |
 | Overrides | Per platform or per game: open on the game monitor, the LaunchBox monitor, a specific monitor, or don't move it at all. Each can be windowed or fullscreen. |
 | Emulators | Built-in emulator rules, plus your own (executable pattern, fullscreen method, hotkey). |
+| About | Version, Check for updates (with an option to include pre-releases), and re-run the setup wizard. |
 
 ### Tips for eXo collections
 

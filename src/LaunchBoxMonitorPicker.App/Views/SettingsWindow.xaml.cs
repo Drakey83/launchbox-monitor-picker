@@ -10,6 +10,7 @@ using LaunchBoxMonitorPicker.Core.Frontend;
 using LaunchBoxMonitorPicker.Core.Monitors;
 using LaunchBoxMonitorPicker.Core.Platform;
 using LaunchBoxMonitorPicker.Core.Settings;
+using LaunchBoxMonitorPicker.Core.Updates;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Win32;
 
@@ -31,6 +32,7 @@ public partial class SettingsWindow : Window
     private readonly ObservableCollection<EmulatorRowViewModel> _customEmulators = [];
     private readonly List<MonitorOption> _monitorOptions = [];
     private MonitorPickerViewModel _picker = null!;
+    private ReleaseInfo? _availableUpdate;
     private IReadOnlyList<MonitorInfo> _attached = [];
 
     public SettingsWindow(
@@ -84,6 +86,7 @@ public partial class SettingsWindow : Window
         StartWithLaunchBox.IsChecked = s.StartWithLaunchBox;
         StartFrontend.IsChecked = s.StartFrontendOnLaunch;
         DebugLogging.IsChecked = s.DebugLogging;
+        IncludePreReleases.IsChecked = s.IncludePreReleaseUpdates;
         LaunchBoxPath.Text = s.LaunchBoxPath;
         UseBigBox.IsChecked = s.UseBigBox;
 
@@ -219,6 +222,7 @@ public partial class SettingsWindow : Window
                 StartWithLaunchBox = StartWithLaunchBox.IsChecked == true,
                 StartFrontendOnLaunch = StartFrontend.IsChecked == true,
                 DebugLogging = DebugLogging.IsChecked == true,
+                IncludePreReleaseUpdates = IncludePreReleases.IsChecked == true,
                 LaunchBoxPath = LaunchBoxPath.Text.Trim(),
                 UseBigBox = UseBigBox.IsChecked == true,
                 MonitorModes = modes,
@@ -347,6 +351,93 @@ public partial class SettingsWindow : Window
         {
             rows.Remove(item);
         }
+    }
+
+    /// <summary>Switches to the About tab and checks for updates (tray menu "Check for Updates...").</summary>
+    public void ShowUpdatesAndCheck()
+    {
+        AboutTab.IsSelected = true;
+        OnCheckUpdates(this, new RoutedEventArgs());
+    }
+
+    private async void OnCheckUpdates(object sender, RoutedEventArgs e)
+    {
+        var updates = _services.GetRequiredService<UpdateService>();
+        CheckUpdatesButton.IsEnabled = false;
+        InstallUpdateButton.Visibility = Visibility.Collapsed;
+        ReleasePageButton.Visibility = Visibility.Collapsed;
+        UpdateNotes.Visibility = Visibility.Collapsed;
+        UpdateStatus.Text = "Checking...";
+        try
+        {
+            var result = await updates.CheckAsync(IncludePreReleases.IsChecked == true);
+            UpdateStatus.Text = result.Message;
+            _availableUpdate = result.Status == UpdateCheckStatus.UpdateAvailable ? result.Latest : null;
+            if (_availableUpdate is null)
+            {
+                return;
+            }
+
+            UpdateNotes.Text = string.IsNullOrWhiteSpace(_availableUpdate.Notes) ? "(no release notes)" : _availableUpdate.Notes;
+            UpdateNotes.Visibility = Visibility.Visible;
+            ReleasePageButton.Visibility = Visibility.Visible;
+            if (UpdateService.IsInstalledCopy(AppContext.BaseDirectory) && _availableUpdate.InstallerUrl is not null)
+            {
+                InstallUpdateButton.Visibility = Visibility.Visible;
+            }
+            else
+            {
+                UpdateStatus.Text += " This is the portable version: download the new zip from the release page and replace this folder with it.";
+            }
+        }
+        finally
+        {
+            CheckUpdatesButton.IsEnabled = true;
+        }
+    }
+
+    private async void OnInstallUpdate(object sender, RoutedEventArgs e)
+    {
+        if (_availableUpdate is null)
+        {
+            return;
+        }
+
+        var confirm = MessageBox.Show(
+            this,
+            $"Download and install version {_availableUpdate.Version}?\n\nLaunchBox Monitor Picker will close, update itself and start again. Finish or quit any running game first.",
+            "Update",
+            MessageBoxButton.OKCancel,
+            MessageBoxImage.Question);
+        if (confirm != MessageBoxResult.OK)
+        {
+            return;
+        }
+
+        InstallUpdateButton.IsEnabled = false;
+        CheckUpdatesButton.IsEnabled = false;
+        UpdateProgress.Value = 0;
+        UpdateProgress.Visibility = Visibility.Visible;
+        UpdateStatus.Text = "Downloading...";
+        var directory = Path.Combine(Path.GetTempPath(), "LaunchBoxMonitorPicker-update");
+        var result = await _services.GetRequiredService<UpdateService>()
+            .DownloadInstallerAsync(_availableUpdate, directory, new Progress<double>(p => UpdateProgress.Value = p));
+        UpdateStatus.Text = result.Message;
+        UpdateProgress.Visibility = Visibility.Collapsed;
+        if (!result.Success || result.InstallerPath is null)
+        {
+            InstallUpdateButton.IsEnabled = true;
+            CheckUpdatesButton.IsEnabled = true;
+            return;
+        }
+
+        ((App)Application.Current).InstallUpdateAndExit(result.InstallerPath);
+    }
+
+    private void OnOpenReleasePage(object sender, RoutedEventArgs e)
+    {
+        var url = string.IsNullOrEmpty(_availableUpdate?.PageUrl) ? UpdateSource.Default.ReleasesPageUrl : _availableUpdate.PageUrl;
+        Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
     }
 
     private void OnRunWizard(object sender, RoutedEventArgs e)

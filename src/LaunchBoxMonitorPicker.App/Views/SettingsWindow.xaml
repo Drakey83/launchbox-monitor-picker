@@ -184,7 +184,7 @@
       </TabItem>
 
       <!-- About -->
-      <TabItem Header="About">
+      <TabItem Header="About" x:Name="AboutTab">
         <StackPanel Margin="16">
           <TextBlock Text="LaunchBox Monitor Picker" Style="{StaticResource Heading}" />
           <TextBlock x:Name="VersionText" />
@@ -192,6 +192,18 @@
           <TextBlock Style="{StaticResource Hint}" Margin="0,8,0,0" Text="No telemetry, no ads, no network connections. Everything runs on this computer." />
           <TextBlock x:Name="SettingsPathText" Style="{StaticResource Hint}" Margin="0,8,0,0" />
           <Button Content="Run the setup wizard again" HorizontalAlignment="Left" Margin="0,16,0,0" Click="OnRunWizard" />
+
+          <TextBlock Text="Updates" Style="{StaticResource Subheading}" Margin="0,24,0,4" />
+          <TextBlock Style="{StaticResource Hint}" Text="Checks the project's GitHub releases only when you click the button. Updates are verified with a SHA-256 checksum before they are installed." />
+          <CheckBox x:Name="IncludePreReleases" Content="Include pre-release versions" />
+          <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+            <Button x:Name="CheckUpdatesButton" Content="Check for updates" Click="OnCheckUpdates" />
+            <Button x:Name="InstallUpdateButton" Content="Download and install" Margin="8,0,0,0" Style="{StaticResource PrimaryButton}" Visibility="Collapsed" Click="OnInstallUpdate" />
+            <Button x:Name="ReleasePageButton" Content="Open release page" Margin="8,0,0,0" Visibility="Collapsed" Click="OnOpenReleasePage" />
+          </StackPanel>
+          <TextBlock x:Name="UpdateStatus" Margin="0,8,0,0" TextWrapping="Wrap" />
+          <ProgressBar x:Name="UpdateProgress" Height="6" Margin="0,6,0,0" Maximum="1" Visibility="Collapsed" />
+          <TextBox x:Name="UpdateNotes" Margin="0,8,0,0" IsReadOnly="True" TextWrapping="Wrap" MaxHeight="180" VerticalScrollBarVisibility="Auto" Visibility="Collapsed" />
         </StackPanel>
       </TabItem>
     </TabControl>

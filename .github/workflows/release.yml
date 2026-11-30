@@ -43,5 +43,6 @@ jobs:
           gh release create "v$v" `
             "artifacts/LaunchBoxMonitorPicker-$v-setup.exe" `
             "artifacts/LaunchBoxMonitorPicker-$v-portable-win-x64.zip" `
+            "artifacts/SHA256SUMS.txt" `
             --title "LaunchBox Monitor Picker $v" --notes "$notes" `
             $(if ($v.StartsWith('0.')) { '--prerelease' })

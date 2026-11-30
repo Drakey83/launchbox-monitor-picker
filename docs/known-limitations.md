@@ -96,3 +96,17 @@ CRTs need custom resolutions (CRU, CRT Emudriver) before low modes such as 320x2
 Only launches that go through LaunchBox with the plugin installed are routed. Running an emulator
 directly is not detected. This is by design: without the plugin there is no reliable way to tell a
 game from any other program.
+
+## Updates need a public repository
+
+The in-app updater reads `https://api.github.com/repos/Drakey83/launchbox-monitor-picker/releases`
+without signing in, so the repository must be public. While it is private, **Check for updates**
+says the release list cannot be read; download new versions from the Releases page while signed
+in to GitHub instead. Version 0.1.0 has no updater, so install 0.2.0 by hand once.
+
+## The plugin can only start the app once it has been run
+
+The plugin finds the app through `HKCU\Software\LaunchBoxMonitorPicker\ExePath`. The installer
+writes this value, and the app writes it every time it starts. A portable copy must therefore be
+started once by hand, or the plugin cannot find it. If a portable copy is moved, start it again
+from its new location.

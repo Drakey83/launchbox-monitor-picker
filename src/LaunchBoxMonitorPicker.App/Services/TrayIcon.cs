@@ -38,6 +38,7 @@ internal sealed class TrayIcon : INotificationService, IDisposable
         menu.Items.Add(_pauseItem);
         menu.Items.Add(_resumeItem);
         menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add(new ToolStripMenuItem("Check for Updates...", null, (_, _) => CheckForUpdatesRequested?.Invoke(this, EventArgs.Empty)));
         menu.Items.Add(new ToolStripMenuItem("Open Log Folder", null, (_, _) => OpenLogFolder()));
         menu.Items.Add(new ToolStripMenuItem("Exit", null, (_, _) => ExitRequested?.Invoke(this, EventArgs.Empty)));
 
@@ -55,6 +56,8 @@ internal sealed class TrayIcon : INotificationService, IDisposable
     public event EventHandler? StartFrontendRequested;
 
     public event EventHandler? ExitRequested;
+
+    public event EventHandler? CheckForUpdatesRequested;
 
     private RoutingEngine Engine => _engine ??= (RoutingEngine)_services.GetService(typeof(RoutingEngine))!;
 

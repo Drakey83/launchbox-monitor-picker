@@ -1,3 +1,4 @@
+using System.Net.Http;
 using System.Reflection;
 using LaunchBoxMonitorPicker.App.Views;
 using LaunchBoxMonitorPicker.Core;
@@ -5,6 +6,7 @@ using LaunchBoxMonitorPicker.Core.Frontend;
 using LaunchBoxMonitorPicker.Core.Platform;
 using LaunchBoxMonitorPicker.Core.Routing;
 using LaunchBoxMonitorPicker.Core.Settings;
+using LaunchBoxMonitorPicker.Core.Updates;
 using LaunchBoxMonitorPicker.Win32;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -89,6 +91,20 @@ internal static class Composition
             sp.GetRequiredService<IWindowService>(),
             sp.GetRequiredService<TimeProvider>()));
         services.AddSingleton<FrontendLauncher>();
+
+        // Updates: only used when the user clicks "Check for updates". A generic user agent; nothing personal is sent.
+        services.AddSingleton(_ =>
+        {
+            var http = new HttpClient { Timeout = TimeSpan.FromMinutes(5) };
+            http.DefaultRequestHeaders.UserAgent.ParseAdd($"LaunchBoxMonitorPicker/{Version}");
+            http.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
+            return http;
+        });
+        services.AddSingleton(sp => new UpdateService(
+            sp.GetRequiredService<HttpClient>(),
+            UpdateSource.Default,
+            SemanticVersion.TryParse(Version) ?? new SemanticVersion(0, 0, 0),
+            sp.GetRequiredService<ILogger<UpdateService>>()));
         services.AddSingleton(sp => new PluginInstaller(
             Path.Combine(AppContext.BaseDirectory, "plugin"),
             sp.GetRequiredService<ILogger<PluginInstaller>>()));

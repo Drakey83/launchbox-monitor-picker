@@ -88,6 +88,7 @@ public partial class App : Application
         _tray.OpenSettingsRequested += (_, _) => ShowSettings();
         _tray.StartFrontendRequested += (_, _) => _ = StartFrontendAsync();
         _tray.ExitRequested += (_, _) => ExitApplication();
+        _tray.CheckForUpdatesRequested += (_, _) => ShowSettings(checkForUpdates: true);
         _tray.Show();
 
         if (!settings.Current.SetupCompleted)
@@ -176,23 +177,52 @@ public partial class App : Application
         }
     }
 
-    public void ShowSettings()
+    public void ShowSettings() => ShowSettings(checkForUpdates: false);
+
+    public void ShowSettings(bool checkForUpdates)
     {
         if (_services is null)
         {
             return;
         }
 
-        if (_settingsWindow is { IsLoaded: true })
+        if (_settingsWindow is not { IsLoaded: true })
         {
-            _settingsWindow.Activate();
+            _settingsWindow = ActivatorUtilities.CreateInstance<SettingsWindow>(_services);
+            _settingsWindow.Closed += (_, _) => _settingsWindow = null;
+            _settingsWindow.Show();
+        }
+
+        _settingsWindow.Activate();
+        if (checkForUpdates)
+        {
+            _settingsWindow.ShowUpdatesAndCheck();
+        }
+    }
+
+    /// <summary>
+    /// Runs a downloaded, verified installer silently and exits so it can replace this app. Display
+    /// changes are restored first (ShutdownServices). The installer starts the new version when done.
+    /// </summary>
+    public void InstallUpdateAndExit(string installerPath)
+    {
+        _logger?.LogInformation("Installing update from {Path}", installerPath);
+        try
+        {
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(installerPath)
+            {
+                Arguments = "/SILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS",
+                UseShellExecute = true,
+            });
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            _logger?.LogError(ex, "Could not start the installer");
+            MessageBox.Show("The installer could not be started. You can run it yourself from:\n" + installerPath, "Update", MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
 
-        _settingsWindow = ActivatorUtilities.CreateInstance<SettingsWindow>(_services);
-        _settingsWindow.Closed += (_, _) => _settingsWindow = null;
-        _settingsWindow.Show();
-        _settingsWindow.Activate();
+        ExitApplication();
     }
 
     private async Task StartFrontendAsync()
