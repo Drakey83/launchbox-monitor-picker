@@ -532,103 +532,282 @@ static PeekMessage_t RealPeekMessageA, RealPeekMessageW;
 static GetMessage_t RealGetMessageA, RealGetMessageW;
 static DispatchMessage_t RealDispatchMessageA, RealDispatchMessageW;
 
-#define SLOW_SLOTS 12
-/* kind: 'P' = inside PeekMessage, 'G' = inside GetMessage, 'D' = DispatchMessage */
-static char g_slowKind[SLOW_SLOTS];
-static UINT g_slowMessage[SLOW_SLOTS];
-static LONG g_slowCount[SLOW_SLOTS], g_slowWorstMs[SLOW_SLOTS];
+#define MSG_SLOTS 24
+/* kind: 'P' = inside PeekMessage, 'G' = inside GetMessage, 'D' = DispatchMessage. Every call is
+   counted (not only slow ones): many quick messages can add up to a long stall too. */
+static char g_msgKind[MSG_SLOTS];
+static UINT g_msgId[MSG_SLOTS];
+static LONG g_msgCount[MSG_SLOTS];
+static LONGLONG g_msgTotalUs[MSG_SLOTS], g_msgWorstUs[MSG_SLOTS];
+static LONG g_peekCalls, g_getCalls, g_dispatchCalls;
+static LARGE_INTEGER g_msgFreq;
 
-static void RecordSlow(char kind, UINT message, LONG ms)
+static LONGLONG MicrosSince(LARGE_INTEGER before)
+{
+    LARGE_INTEGER after;
+    QueryPerformanceCounter(&after);
+    if (g_msgFreq.QuadPart == 0) QueryPerformanceFrequency(&g_msgFreq);
+    return (after.QuadPart - before.QuadPart) * 1000000 / g_msgFreq.QuadPart;
+}
+
+static void RecordMessage(char kind, UINT message, LONGLONG us)
 {
     int i;
-    for (i = 0; i < SLOW_SLOTS; i++)
+    for (i = 0; i < MSG_SLOTS; i++)
     {
-        if (g_slowCount[i] == 0) { g_slowKind[i] = kind; g_slowMessage[i] = message; }
-        if (g_slowKind[i] == kind && g_slowMessage[i] == message)
+        if (g_msgCount[i] == 0) { g_msgKind[i] = kind; g_msgId[i] = message; }
+        if (g_msgKind[i] == kind && g_msgId[i] == message)
         {
-            g_slowCount[i]++;
-            if (ms > g_slowWorstMs[i]) g_slowWorstMs[i] = ms;
+            g_msgCount[i]++;
+            g_msgTotalUs[i] += us;
+            if (us > g_msgWorstUs[i]) g_msgWorstUs[i] = us;
             return;
         }
     }
 }
 
-static LONG TimedMs(LARGE_INTEGER before)
-{
-    LARGE_INTEGER after, freq;
-    QueryPerformanceCounter(&after);
-    QueryPerformanceFrequency(&freq);
-    return (LONG)((after.QuadPart - before.QuadPart) * 1000 / freq.QuadPart);
-}
-
 static BOOL WINAPI HookPeekMessageA(LPMSG m, HWND h, UINT a, UINT b, UINT r)
 {
-    LARGE_INTEGER t; BOOL got; LONG ms;
+    LARGE_INTEGER t; BOOL got;
     QueryPerformanceCounter(&t);
     got = RealPeekMessageA(m, h, a, b, r);
-    if ((ms = TimedMs(t)) > 5) RecordSlow('P', got ? m->message : 0xFFFF, ms);
+    g_peekCalls++;
+    RecordMessage('P', got ? m->message : 0xFFFF, MicrosSince(t));
     return got;
 }
 
 static BOOL WINAPI HookPeekMessageW(LPMSG m, HWND h, UINT a, UINT b, UINT r)
 {
-    LARGE_INTEGER t; BOOL got; LONG ms;
+    LARGE_INTEGER t; BOOL got;
     QueryPerformanceCounter(&t);
     got = RealPeekMessageW(m, h, a, b, r);
-    if ((ms = TimedMs(t)) > 5) RecordSlow('P', got ? m->message : 0xFFFF, ms);
+    g_peekCalls++;
+    RecordMessage('P', got ? m->message : 0xFFFF, MicrosSince(t));
     return got;
 }
 
 static BOOL WINAPI HookGetMessageA(LPMSG m, HWND h, UINT a, UINT b)
 {
-    LARGE_INTEGER t; BOOL got; LONG ms;
+    LARGE_INTEGER t; BOOL got;
     QueryPerformanceCounter(&t);
     got = RealGetMessageA(m, h, a, b);
-    if ((ms = TimedMs(t)) > 5) RecordSlow('G', got > 0 ? m->message : 0xFFFF, ms);
+    g_getCalls++;
+    RecordMessage('G', got > 0 ? m->message : 0xFFFF, MicrosSince(t));
     return got;
 }
 
 static BOOL WINAPI HookGetMessageW(LPMSG m, HWND h, UINT a, UINT b)
 {
-    LARGE_INTEGER t; BOOL got; LONG ms;
+    LARGE_INTEGER t; BOOL got;
     QueryPerformanceCounter(&t);
     got = RealGetMessageW(m, h, a, b);
-    if ((ms = TimedMs(t)) > 5) RecordSlow('G', got > 0 ? m->message : 0xFFFF, ms);
+    g_getCalls++;
+    RecordMessage('G', got > 0 ? m->message : 0xFFFF, MicrosSince(t));
     return got;
 }
 
 static LRESULT WINAPI HookDispatchMessageA(const MSG *m)
 {
-    LARGE_INTEGER t; LRESULT r; LONG ms;
+    LARGE_INTEGER t; LRESULT r;
     QueryPerformanceCounter(&t);
     r = RealDispatchMessageA(m);
-    if ((ms = TimedMs(t)) > 5) RecordSlow('D', m->message, ms);
+    g_dispatchCalls++;
+    RecordMessage('D', m->message, MicrosSince(t));
     return r;
 }
 
 static LRESULT WINAPI HookDispatchMessageW(const MSG *m)
 {
-    LARGE_INTEGER t; LRESULT r; LONG ms;
+    LARGE_INTEGER t; LRESULT r;
     QueryPerformanceCounter(&t);
     r = RealDispatchMessageW(m);
-    if ((ms = TimedMs(t)) > 5) RecordSlow('D', m->message, ms);
+    g_dispatchCalls++;
+    RecordMessage('D', m->message, MicrosSince(t));
     return r;
 }
 
-/* Appends "slow messages: P:0x0200 x12 (worst 50 ms), ..." and clears the table. */
+/* Appends the five messages that took the most time in total, then clears the table. */
 static void AppendSlowMessages(WCHAR *line, int capacity)
 {
-    int i, used;
-    lstrcatW(line, L" | slow messages (P=while fetching, G=waiting, D=handling):");
-    for (i = 0; i < SLOW_SLOTS && g_slowCount[i] > 0; i++)
+    int shown, i, best;
+    WCHAR item[128];
+    wsprintfW(item, L" | messages: %ld peeks, %ld gets, %ld dispatches; most time:", g_peekCalls, g_getCalls, g_dispatchCalls);
+    lstrcatW(line, item);
+    for (shown = 0; shown < 5; shown++)
     {
-        WCHAR item[64];
-        wsprintfW(item, L" %c:0x%04X x%ld (worst %ld ms)", (WCHAR)g_slowKind[i], g_slowMessage[i], g_slowCount[i], g_slowWorstMs[i]);
-        used = lstrlenW(line);
-        if (used + lstrlenW(item) + 3 < capacity) lstrcatW(line, item);
-        g_slowCount[i] = 0; g_slowWorstMs[i] = 0;
+        best = -1;
+        for (i = 0; i < MSG_SLOTS; i++)
+            if (g_msgCount[i] > 0 && (best < 0 || g_msgTotalUs[i] > g_msgTotalUs[best])) best = i;
+        if (best < 0) break;
+        wsprintfW(item, L" %c:0x%04X x%ld total %ld ms worst %ld ms;", (WCHAR)g_msgKind[best], g_msgId[best], g_msgCount[best],
+            (LONG)(g_msgTotalUs[best] / 1000), (LONG)(g_msgWorstUs[best] / 1000));
+        if (lstrlenW(line) + lstrlenW(item) + 3 < capacity) lstrcatW(line, item);
+        g_msgCount[best] = -g_msgCount[best]; /* shown: skip it in the next round */
     }
-    if (i == 0) lstrcatW(line, L" none");
+    if (shown == 0) lstrcatW(line, L" none");
+    for (i = 0; i < MSG_SLOTS; i++) { g_msgCount[i] = 0; g_msgTotalUs[i] = 0; g_msgWorstUs[i] = 0; }
+    g_peekCalls = 0; g_getCalls = 0; g_dispatchCalls = 0;
+}
+
+/* ---------------------------------------------------------------- stall sampler (diagnostics) */
+
+/* While DOSBox's main thread has been inside SDL_PollEvent for more than 4 ms, a helper thread pauses
+   it for a moment every ~2 ms and records where it is: the module and nearest exported function of
+   the instruction it is on, plus the first few code addresses found on its stack (the callers).
+   Nothing is looked up while the thread is paused (it may hold the loader lock); the raw addresses
+   are copied first, the thread is resumed, and only then are they described. */
+#define SAMPLE_SLOTS 24
+#define SAMPLE_TEXT 160
+static HANDLE g_mainThread;
+static volatile LONG g_inPoll;
+static volatile LONGLONG g_pollStartQpc;
+static CRITICAL_SECTION g_sampleLock;
+static char g_sampleWhere[SAMPLE_SLOTS][SAMPLE_TEXT];
+static LONG g_sampleCount[SAMPLE_SLOTS];
+static LONG g_samplesTaken;
+
+static BOOL IsSystemPlumbing(const char *module)
+{
+    return lstrcmpiA(module, "ntdll.dll") == 0 || lstrcmpiA(module, "win32u.dll") == 0 ||
+           lstrcmpiA(module, "kernelbase.dll") == 0 || lstrcmpiA(module, "kernel32.dll") == 0 ||
+           lstrcmpiA(module, "wow64cpu.dll") == 0;
+}
+
+/* "module!export+0xOFF" for an address, or empty if it is not in a loaded module. */
+static BOOL DescribeAddress(ULONG_PTR address, char *out, int capacity, char *moduleOut, int moduleCapacity)
+{
+    HMODULE module;
+    char path[MAX_PATH], *name;
+    BYTE *base;
+    IMAGE_DOS_HEADER *dos;
+    IMAGE_NT_HEADERS *nt;
+    IMAGE_DATA_DIRECTORY dir;
+    const char *bestName = NULL;
+    ULONG_PTR bestRva = 0, rva;
+    out[0] = 0;
+    if (!GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCSTR)address, &module))
+        return FALSE;
+    if (!GetModuleFileNameA(module, path, MAX_PATH)) return FALSE;
+    name = path + lstrlenA(path);
+    while (name > path && name[-1] != '\\') name--;
+    lstrcpynA(moduleOut, name, moduleCapacity);
+
+    base = (BYTE *)module;
+    rva = address - (ULONG_PTR)base;
+    dos = (IMAGE_DOS_HEADER *)base;
+    nt = (IMAGE_NT_HEADERS *)(base + dos->e_lfanew);
+    dir = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_EXPORT];
+    if (dir.VirtualAddress != 0)
+    {
+        IMAGE_EXPORT_DIRECTORY *exports = (IMAGE_EXPORT_DIRECTORY *)(base + dir.VirtualAddress);
+        DWORD *functions = (DWORD *)(base + exports->AddressOfFunctions);
+        DWORD *names = (DWORD *)(base + exports->AddressOfNames);
+        WORD *ordinals = (WORD *)(base + exports->AddressOfNameOrdinals);
+        DWORD i;
+        for (i = 0; i < exports->NumberOfNames; i++)
+        {
+            ULONG_PTR f = functions[ordinals[i]];
+            if (f <= rva && f > bestRva) { bestRva = f; bestName = (const char *)(base + names[i]); }
+        }
+    }
+    if (bestName != NULL) wsprintfA(out, "%s!%s+0x%lx", moduleOut, bestName, (unsigned long)(rva - bestRva));
+    else wsprintfA(out, "%s+0x%lx", moduleOut, (unsigned long)rva);
+    if (lstrlenA(out) >= capacity) out[capacity - 1] = 0;
+    return TRUE;
+}
+
+static void RecordSample(const char *where)
+{
+    int i;
+    EnterCriticalSection(&g_sampleLock);
+    g_samplesTaken++;
+    for (i = 0; i < SAMPLE_SLOTS; i++)
+    {
+        if (g_sampleCount[i] == 0) lstrcpynA(g_sampleWhere[i], where, SAMPLE_TEXT);
+        if (lstrcmpA(g_sampleWhere[i], where) == 0) { g_sampleCount[i]++; break; }
+    }
+    LeaveCriticalSection(&g_sampleLock);
+}
+
+static DWORD WINAPI SamplerThread(LPVOID unused)
+{
+    LARGE_INTEGER freq;
+    (void)unused;
+    QueryPerformanceFrequency(&freq);
+    for (;;)
+    {
+        LARGE_INTEGER now;
+        CONTEXT context;
+        ULONG_PTR pc, sp, stack[96];
+        SIZE_T copied = 0;
+        char where[SAMPLE_TEXT], text[96], module[64], lastModule[64];
+        int i, callers;
+
+        Sleep(2);
+        if (!g_inPoll) continue;
+        QueryPerformanceCounter(&now);
+        if ((now.QuadPart - g_pollStartQpc) * 1000 / freq.QuadPart < 4) continue;
+
+        if (SuspendThread(g_mainThread) == (DWORD)-1) continue;
+        ZeroMemory(&context, sizeof(context));
+        context.ContextFlags = CONTEXT_CONTROL;
+        if (!GetThreadContext(g_mainThread, &context)) { ResumeThread(g_mainThread); continue; }
+#ifdef _WIN64
+        pc = (ULONG_PTR)context.Rip; sp = (ULONG_PTR)context.Rsp;
+#else
+        pc = (ULONG_PTR)context.Eip; sp = (ULONG_PTR)context.Esp;
+#endif
+        ReadProcessMemory(GetCurrentProcess(), (LPCVOID)sp, stack, sizeof(stack), &copied);
+        ResumeThread(g_mainThread);
+
+        if (!DescribeAddress(pc, where, SAMPLE_TEXT, module, sizeof(module))) lstrcpyA(where, "?");
+        lstrcpynA(lastModule, module, sizeof(lastModule));
+        /* Up to three callers from other, non-plumbing modules: enough to see who called what. */
+        for (i = 0, callers = 0; i < (int)(copied / sizeof(ULONG_PTR)) && callers < 3; i++)
+        {
+            if (!DescribeAddress(stack[i], text, sizeof(text), module, sizeof(module))) continue;
+            if (IsSystemPlumbing(module) || lstrcmpiA(module, lastModule) == 0) continue;
+            if (lstrlenA(where) + lstrlenA(text) + 5 >= SAMPLE_TEXT) break;
+            lstrcatA(where, " <- ");
+            lstrcatA(where, text);
+            lstrcpynA(lastModule, module, sizeof(lastModule));
+            callers++;
+        }
+        RecordSample(where);
+    }
+}
+
+static void StartSampler(void)
+{
+    InitializeCriticalSection(&g_sampleLock);
+    g_mainThread = OpenThread(THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT | THREAD_QUERY_INFORMATION, FALSE, GetCurrentThreadId());
+    if (g_mainThread != NULL) CloseHandle(CreateThread(NULL, 0, SamplerThread, NULL, 0, NULL));
+}
+
+/* One line per place, most samples first; then the table is cleared. */
+static void WriteSamples(void)
+{
+    WCHAR line[400];
+    char text[SAMPLE_TEXT];
+    int shown, i, best;
+    LONG total;
+    if (g_mainThread == NULL) return;
+    EnterCriticalSection(&g_sampleLock);
+    total = g_samplesTaken;
+    for (shown = 0; shown < 6 && total > 0; shown++)
+    {
+        best = -1;
+        for (i = 0; i < SAMPLE_SLOTS; i++)
+            if (g_sampleCount[i] > 0 && (best < 0 || g_sampleCount[i] > g_sampleCount[best])) best = i;
+        if (best < 0) break;
+        lstrcpynA(text, g_sampleWhere[best], SAMPLE_TEXT);
+        wsprintfW(line, L"    stuck in: %ld of %ld samples at %S\r\n", g_sampleCount[best], total, text);
+        g_sampleCount[best] = -g_sampleCount[best];
+        AppendTimingLog(line);
+    }
+    for (i = 0; i < SAMPLE_SLOTS; i++) g_sampleCount[i] = 0;
+    g_samplesTaken = 0;
+    LeaveCriticalSection(&g_sampleLock);
 }
 
 /* ---------------------------------------------------------------- DOSBox emulation timing (diagnostics) */
@@ -712,12 +891,17 @@ static int __cdecl HookSdlPollEvent(void *event)
     if (ElapsedMs(now.QuadPart - g_emuWindowStart.QuadPart) >= 10000.0)
     {
         WriteEmulationLine(ElapsedMs(now.QuadPart - g_emuWindowStart.QuadPart) / 1000.0);
+        WriteSamples();
         g_emuWindowStart = now;
     }
     {
         /* SDL_PollEvent also runs the window's message loop: time spent here is window messages. */
         LARGE_INTEGER after;
-        int result = RealSdlPollEvent(event);
+        int result;
+        g_pollStartQpc = now.QuadPart;
+        InterlockedExchange(&g_inPoll, 1);
+        result = RealSdlPollEvent(event);
+        InterlockedExchange(&g_inPoll, 0);
         double inside;
         QueryPerformanceCounter(&after);
         inside = ElapsedMs(after.QuadPart - now.QuadPart);
@@ -1016,7 +1200,11 @@ LRESULT CALLBACK LbmpCbtProc(int code, WPARAM wParam, LPARAM lParam)
         HWND hwnd = (HWND)wParam;
         CREATESTRUCTW *cs = ((CBT_CREATEWNDW *)lParam)->lpcs;
 
-        if (InterlockedExchange(&patched, 1) == 0) RedirectDisplayModes();
+        if (InterlockedExchange(&patched, 1) == 0)
+        {
+            RedirectDisplayModes();
+            if (RealSdlPollEvent != NULL) StartSampler();
+        }
 
         int x = cs->x, y = cs->y, cx = cs->cx, cy = cs->cy;
         PlaceNewWindow((DWORD)cs->style, cs->hwndParent, &x, &y, &cx, &cy);

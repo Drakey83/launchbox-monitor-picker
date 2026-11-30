@@ -6,6 +6,15 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.4.10] - 2026-11-30
+
+### Added
+
+- A stall sampler for DOSBox games: while DOSBox is stuck in its input check for more than 4 ms,
+  `game-timing.log` records which module and function it is stuck in (and its callers). 0.4.9's log
+  showed the stall is not in window messages, so this finds where it is.
+- Every window message is now counted, not only slow ones, with the total time per message.
+
 ## [0.4.9] - 2026-11-30
 
 ### Added
@@ -237,7 +246,8 @@ All notable changes to this project are documented here. The format follows
 - Rolling log files in `%APPDATA%\LaunchBoxMonitorPicker\logs`.
 - CI on Windows; an Inno Setup installer and a portable zip on tagged releases.
 
-[Unreleased]: https://github.com/Drakey83/launchbox-monitor-picker/compare/v0.4.9...HEAD
+[Unreleased]: https://github.com/Drakey83/launchbox-monitor-picker/compare/v0.4.10...HEAD
+[0.4.10]: https://github.com/Drakey83/launchbox-monitor-picker/releases/tag/v0.4.10
 [0.4.9]: https://github.com/Drakey83/launchbox-monitor-picker/releases/tag/v0.4.9
 [0.4.8]: https://github.com/Drakey83/launchbox-monitor-picker/releases/tag/v0.4.8
 [0.4.7]: https://github.com/Drakey83/launchbox-monitor-picker/releases/tag/v0.4.7
