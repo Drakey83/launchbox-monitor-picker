@@ -301,6 +301,22 @@ public sealed class FrontendTests : IDisposable
         Assert.Equal(FrontendPlacementState.GaveUp, placer.State);
     }
 
+    /// <summary>
+    /// Advances the fake clock until the launcher finishes. Real time passes between steps so the
+    /// launcher's continuations run before the clock moves on (a tight loop outran them on slow CI).
+    /// </summary>
+    private async Task<T> DriveAsync<T>(Task<T> task)
+    {
+        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(20);
+        while (!task.IsCompleted && DateTime.UtcNow < deadline)
+        {
+            _time.Advance(TimeSpan.FromMilliseconds(250));
+            await Task.Delay(10);
+        }
+
+        return await task.WaitAsync(TimeSpan.FromSeconds(10));
+    }
+
     [Fact]
     public async Task Launcher_starts_launchbox_when_not_running_and_places_it()
     {
@@ -316,13 +332,7 @@ public sealed class FrontendTests : IDisposable
         var settings = new AppSettings { LaunchBoxPath = _install.LaunchBoxExe, FrontendMonitor = MonitorRef.From(Cintiq) };
 
         var task = frontend.LaunchAsync(settings);
-        for (var i = 0; i < 100 && !task.IsCompleted; i++)
-        {
-            _time.Advance(TimeSpan.FromMilliseconds(250));
-            await Task.Yield();
-        }
-
-        Assert.Equal(FrontendLaunchResult.Placed, await task.WaitAsync(TimeSpan.FromSeconds(10)));
+        Assert.Equal(FrontendLaunchResult.Placed, await DriveAsync(task));
         Assert.Equal([_install.LaunchBoxExe], launcher.Started);
     }
 
@@ -356,13 +366,7 @@ public sealed class FrontendTests : IDisposable
 
         // Settings point at a different LaunchBox: the one that started us is the one placed.
         var task = frontend.PlaceRunningAsync(_install.Directory, new AppSettings { LaunchBoxPath = @"Z:\Other\LaunchBox.exe", FrontendMonitor = MonitorRef.From(Cintiq) });
-        for (var i = 0; i < 100 && !task.IsCompleted; i++)
-        {
-            _time.Advance(TimeSpan.FromMilliseconds(250));
-            await Task.Yield();
-        }
-
-        Assert.Equal(FrontendLaunchResult.Placed, await task.WaitAsync(TimeSpan.FromSeconds(10)));
+        Assert.Equal(FrontendLaunchResult.Placed, await DriveAsync(task));
         Assert.Empty(launcher.Started);
         var b = _windows.Get(0x50).Bounds;
         Assert.True(Cintiq.Bounds.Contains(b.Center.X, b.Center.Y));
@@ -372,8 +376,7 @@ public sealed class FrontendTests : IDisposable
     public async Task Placing_an_unknown_folder_reports_not_configured()
     {
         var frontend = new FrontendLauncher(new FakeProcessLauncher(), _windows, _processes, _monitors, new FakeNotifications(), _time, NullLogger<FrontendLauncher>.Instance);
-        Assert.Equal(FrontendLaunchResult.NotConfigured, await frontend.PlaceRunningAsync(@"Z:
-owhere", new AppSettings()));
+        Assert.Equal(FrontendLaunchResult.NotConfigured, await frontend.PlaceRunningAsync(@"Z:\nowhere", new AppSettings()));
     }
 
     [Fact]
@@ -383,13 +386,7 @@ owhere", new AppSettings()));
         var launcher = new FakeProcessLauncher();
         var frontend = new FrontendLauncher(launcher, _windows, _processes, _monitors, new FakeNotifications(), _time, NullLogger<FrontendLauncher>.Instance);
         var task = frontend.LaunchAsync(new AppSettings { LaunchBoxPath = _install.Directory, FrontendMonitor = MonitorRef.From(Cintiq) });
-        for (var i = 0; i < 100 && !task.IsCompleted; i++)
-        {
-            _time.Advance(TimeSpan.FromMilliseconds(250));
-            await Task.Yield();
-        }
-
-        Assert.Equal(FrontendLaunchResult.Placed, await task.WaitAsync(TimeSpan.FromSeconds(10)));
+        Assert.Equal(FrontendLaunchResult.Placed, await DriveAsync(task));
         Assert.Empty(launcher.Started);
     }
 }
