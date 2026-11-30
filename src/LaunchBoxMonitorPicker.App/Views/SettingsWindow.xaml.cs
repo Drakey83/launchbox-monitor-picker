@@ -81,6 +81,7 @@ public partial class SettingsWindow : Window
         MakePrimary.IsChecked = s.MakeGameMonitorPrimary;
         SearchTimeout.Text = s.WindowSearchTimeoutSeconds.ToString(System.Globalization.CultureInfo.CurrentCulture);
         StartWithWindows.IsChecked = s.StartWithWindows;
+        StartWithLaunchBox.IsChecked = s.StartWithLaunchBox;
         StartFrontend.IsChecked = s.StartFrontendOnLaunch;
         DebugLogging.IsChecked = s.DebugLogging;
         LaunchBoxPath.Text = s.LaunchBoxPath;
@@ -215,6 +216,7 @@ public partial class SettingsWindow : Window
                 MakeGameMonitorPrimary = MakePrimary.IsChecked == true,
                 WindowSearchTimeoutSeconds = timeout,
                 StartWithWindows = StartWithWindows.IsChecked == true,
+                StartWithLaunchBox = StartWithLaunchBox.IsChecked == true,
                 StartFrontendOnLaunch = StartFrontend.IsChecked == true,
                 DebugLogging = DebugLogging.IsChecked == true,
                 LaunchBoxPath = LaunchBoxPath.Text.Trim(),

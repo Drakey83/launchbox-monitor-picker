@@ -55,6 +55,119 @@ public class PluginTests
 
     private static readonly LaunchBoxContext Context = new(4321, @"E:\eXoDOS\eXoDOS");
 
+    private sealed class FakeStarter : IHelperStarter
+    {
+        public bool Running { get; set; }
+
+        public List<string> Started { get; } = [];
+
+        public Action? OnStart { get; set; }
+
+        public bool IsRunning() => Running;
+
+        public bool TryStart(string launchBoxDirectory)
+        {
+            Started.Add(launchBoxDirectory);
+            OnStart?.Invoke();
+            return true;
+        }
+    }
+
+    /// <summary>Sender whose acknowledgement depends on whether the "helper" is up.</summary>
+    private sealed class HelperDependentSender(FakeStarter starter) : IEventSender
+    {
+        public List<string> Acknowledged { get; } = [];
+
+        public void Send(string line) => SendAndWait(line, TimeSpan.Zero);
+
+        public bool SendAndWait(string line, TimeSpan timeout)
+        {
+            if (!starter.Running)
+            {
+                return false;
+            }
+
+            Acknowledged.Add(line);
+            return true;
+        }
+    }
+
+    [Fact]
+    public async Task Launchbox_startup_starts_the_helper_when_it_is_not_running()
+    {
+        var starter = new FakeStarter();
+        var sender = new RecordingSender();
+        var plugin = new MonitorPickerPlugin(new LaunchEventForwarder(sender, Context, starter));
+
+        plugin.OnEventRaised("LaunchBoxStartupCompleted");
+        await WaitForQueue(plugin);
+
+        Assert.Equal([@"E:\eXoDOS\eXoDOS"], starter.Started);
+        Assert.Empty(sender.Lines);
+    }
+
+    [Fact]
+    public async Task Launchbox_startup_tells_a_running_helper_to_place_the_frontend()
+    {
+        var starter = new FakeStarter { Running = true };
+        var sender = new RecordingSender();
+        var plugin = new MonitorPickerPlugin(new LaunchEventForwarder(sender, Context, starter));
+
+        plugin.OnEventRaised("BigBoxStartupCompleted");
+        await WaitForQueue(plugin);
+
+        Assert.Empty(starter.Started);
+        Assert.Equal(LaunchEventKind.FrontendStarted, LaunchEventMessage.TryDeserialize(Assert.Single(sender.Lines))!.Kind);
+    }
+
+    [Fact]
+    public async Task Other_system_events_are_ignored()
+    {
+        var starter = new FakeStarter();
+        var sender = new RecordingSender();
+        var plugin = new MonitorPickerPlugin(new LaunchEventForwarder(sender, Context, starter));
+        plugin.OnEventRaised("SelectionChanged");
+        plugin.OnEventRaised("GameStarting");
+        await WaitForQueue(plugin);
+        Assert.Empty(starter.Started);
+        Assert.Empty(sender.Lines);
+    }
+
+    [Fact]
+    public void Game_launch_starts_a_closed_helper_and_still_gets_routed()
+    {
+        var starter = new FakeStarter();
+        starter.OnStart = () => starter.Running = true; // helper comes up after being started
+        var sender = new HelperDependentSender(starter);
+        var forwarder = new LaunchEventForwarder(sender, Context, starter);
+
+        forwarder.Forward(LaunchEventKind.BeforeLaunch, new FakeGame(), null, null);
+
+        Assert.Single(starter.Started);
+        Assert.Single(sender.Acknowledged);
+    }
+
+    [Fact]
+    public void Game_launch_gives_up_quickly_when_the_helper_cannot_be_started()
+    {
+        var starter = new FakeStarter(); // never comes up
+        var sender = new HelperDependentSender(starter);
+        var forwarder = new LaunchEventForwarder(sender, Context, starter);
+
+        var started = DateTime.UtcNow;
+        forwarder.Forward(LaunchEventKind.BeforeLaunch, new FakeGame(), null, null);
+
+        Assert.Empty(sender.Acknowledged);
+        Assert.True(DateTime.UtcNow - started < LaunchEventForwarder.HelperStartWait + TimeSpan.FromSeconds(2));
+    }
+
+    private static Task WaitForQueue(MonitorPickerPlugin plugin)
+    {
+        var forwarder = (LaunchEventForwarder)typeof(MonitorPickerPlugin)
+            .GetField("_forwarder", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(plugin)!;
+        return forwarder.Pending.WaitAsync(TimeSpan.FromSeconds(5));
+    }
+
     [Fact]
     public void Builds_message_from_game_and_emulator()
     {
@@ -174,7 +287,8 @@ public class PluginTests
     {
         var references = typeof(MonitorPickerPlugin).Assembly.GetReferencedAssemblies().Select(a => a.Name!).ToList();
         Assert.All(references, name => Assert.True(
-            name.StartsWith("System", StringComparison.Ordinal) || name == "Unbroken.LaunchBox.Plugins" || name == "netstandard",
+            name.StartsWith("System", StringComparison.Ordinal) || name.StartsWith("Microsoft.Win32.", StringComparison.Ordinal) ||
+            name == "Unbroken.LaunchBox.Plugins" || name == "netstandard",
             $"Unexpected dependency loaded into LaunchBox: {name}"));
     }
 }
@@ -230,12 +344,15 @@ public class StubCompatibilityTests
             }
         }
 
-        // The interface the plugin implements must have exactly the members the stub declares,
+        // Interfaces the plugin implements must have exactly the members the stub declares,
         // otherwise LaunchBox could not load the plugin (unimplemented interface member).
-        var realLaunching = real.GetType("Unbroken.LaunchBox.Plugins.IGameLaunchingPlugin")!;
-        Assert.Equal(
-            typeof(Unbroken.LaunchBox.Plugins.IGameLaunchingPlugin).GetMethods().Select(m => m.Name).Order(),
-            realLaunching.GetMethods().Select(m => m.Name).Order());
+        foreach (var implemented in typeof(MonitorPickerPlugin).GetInterfaces())
+        {
+            var realInterface = real.GetType(implemented.FullName!)!;
+            Assert.Equal(
+                implemented.GetMethods().Select(m => m.Name).Order(),
+                realInterface.GetMethods().Select(m => m.Name).Order());
+        }
 
         _output.WriteLine($"Stub verified against {realPath} ({real.GetName().Version}).");
     }

@@ -56,6 +56,7 @@ internal static class Composition
         services.AddSingleton<IDisplayModeService, Win32DisplayModeService>();
         services.AddSingleton<IDisplayTopologyService, Win32DisplayTopologyService>();
         services.AddSingleton<IProcessLauncher, Win32ProcessLauncher>();
+        services.AddSingleton<IHelperRegistration, RegistryHelperRegistration>();
         services.AddSingleton<IStartupRegistration>(_ => new RunKeyStartupRegistration("LaunchBoxMonitorPicker", Environment.ProcessPath ?? "LaunchBoxMonitorPicker.exe"));
 
         // UI-backed services

@@ -328,6 +328,35 @@ public sealed class FrontendTests : IDisposable
     }
 
     [Fact]
+    public async Task Launchbox_opened_directly_is_moved_without_starting_anything()
+    {
+        LaunchBoxRunning(new PixelRect(100, 100, 1280, 800));
+        var launcher = new FakeProcessLauncher();
+        var frontend = new FrontendLauncher(launcher, _windows, _processes, _monitors, new FakeNotifications(), _time, NullLogger<FrontendLauncher>.Instance);
+
+        // Settings point at a different LaunchBox: the one that started us is the one placed.
+        var task = frontend.PlaceRunningAsync(_install.Directory, new AppSettings { LaunchBoxPath = @"Z:\Other\LaunchBox.exe", FrontendMonitor = MonitorRef.From(Cintiq) });
+        for (var i = 0; i < 100 && !task.IsCompleted; i++)
+        {
+            _time.Advance(TimeSpan.FromMilliseconds(250));
+            await Task.Yield();
+        }
+
+        Assert.Equal(FrontendLaunchResult.Placed, await task.WaitAsync(TimeSpan.FromSeconds(10)));
+        Assert.Empty(launcher.Started);
+        var b = _windows.Get(0x50).Bounds;
+        Assert.True(Cintiq.Bounds.Contains(b.Center.X, b.Center.Y));
+    }
+
+    [Fact]
+    public async Task Placing_an_unknown_folder_reports_not_configured()
+    {
+        var frontend = new FrontendLauncher(new FakeProcessLauncher(), _windows, _processes, _monitors, new FakeNotifications(), _time, NullLogger<FrontendLauncher>.Instance);
+        Assert.Equal(FrontendLaunchResult.NotConfigured, await frontend.PlaceRunningAsync(@"Z:
+owhere", new AppSettings()));
+    }
+
+    [Fact]
     public async Task Launcher_does_not_start_a_second_copy()
     {
         LaunchBoxRunning(new PixelRect(3500, 100, 1280, 800));

@@ -16,6 +16,9 @@ public enum LaunchEventKind
 
     /// <summary>The game's process LaunchBox started has exited (OnGameExited).</summary>
     Exited,
+
+    /// <summary>LaunchBox or Big Box finished starting (ISystemEventsPlugin). The app moves it to the frontend monitor.</summary>
+    FrontendStarted,
 }
 
 /// <summary>One message from the plugin. Serialized as a single line of JSON.</summary>

@@ -29,10 +29,16 @@ public partial class App : Application
 
     public static bool IsBackgroundStart { get; private set; }
 
+    /// <summary>LaunchBox folder passed by the plugin when LaunchBox started this app.</summary>
+    private static string? StartedByLaunchBoxDirectory { get; set; }
+
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
-        IsBackgroundStart = e.Args.Contains("--background", StringComparer.OrdinalIgnoreCase);
+        IsBackgroundStart = e.Args.Contains("--background", StringComparer.OrdinalIgnoreCase) ||
+                            e.Args.Contains(HelperRegistration.StartedByLaunchBoxArgument, StringComparer.OrdinalIgnoreCase);
+        var dirIndex = Array.FindIndex(e.Args, a => a.Equals(HelperRegistration.LaunchBoxDirectoryArgument, StringComparison.OrdinalIgnoreCase));
+        StartedByLaunchBoxDirectory = dirIndex >= 0 && dirIndex + 1 < e.Args.Length ? e.Args[dirIndex + 1] : null;
 
         _singleInstance = new Mutex(initiallyOwned: true, MutexName, out var isFirstInstance);
         if (!isFirstInstance)
@@ -71,6 +77,7 @@ public partial class App : Application
 
         var settings = _services.GetRequiredService<SettingsService>();
         Composition.ApplyLoggingLevel(settings.Current);
+        RegisterWithPlugin(settings.Current);
         settings.Changed += OnSettingsChanged;
 
         _engine = _services.GetRequiredService<RoutingEngine>();
@@ -88,7 +95,7 @@ public partial class App : Application
             RunSetupWizard();
         }
 
-        _pipeServer = new LaunchEventPipeServer(_engine.HandleMessage, _services.GetRequiredService<ILogger<LaunchEventPipeServer>>());
+        _pipeServer = new LaunchEventPipeServer(OnPluginMessage, _services.GetRequiredService<ILogger<LaunchEventPipeServer>>());
         _pipeServer.Start();
         _engine.Start();
 
@@ -97,6 +104,55 @@ public partial class App : Application
         if (settings.Current.SetupCompleted && settings.Current.StartFrontendOnLaunch && !IsBackgroundStart)
         {
             _ = StartFrontendAsync();
+        }
+        else if (settings.Current.SetupCompleted && !string.IsNullOrEmpty(StartedByLaunchBoxDirectory))
+        {
+            // LaunchBox was opened directly and started us: move it to the frontend monitor.
+            _ = PlaceFrontendAsync(StartedByLaunchBoxDirectory);
+        }
+    }
+
+    private void OnPluginMessage(LaunchEventMessage message)
+    {
+        if (message.Kind == LaunchEventKind.FrontendStarted)
+        {
+            if (_services!.GetRequiredService<SettingsService>().Current.SetupCompleted)
+            {
+                _ = PlaceFrontendAsync(message.LaunchBoxDirectory);
+            }
+
+            return;
+        }
+
+        _engine!.HandleMessage(message);
+    }
+
+    private async Task PlaceFrontendAsync(string launchBoxDirectory)
+    {
+        try
+        {
+            var services = _services!;
+            var result = await services.GetRequiredService<FrontendLauncher>()
+                .PlaceRunningAsync(launchBoxDirectory, services.GetRequiredService<SettingsService>().Current)
+                .ConfigureAwait(false);
+            _logger?.LogInformation("Frontend placement for {Dir}: {Result}", launchBoxDirectory, result);
+        }
+        catch (Exception ex)
+        {
+            _logger?.LogError(ex, "Placing the frontend failed");
+        }
+    }
+
+    /// <summary>Lets the LaunchBox plugin find and start this app (see HelperRegistration).</summary>
+    private void RegisterWithPlugin(AppSettings settings)
+    {
+        try
+        {
+            _services!.GetRequiredService<IHelperRegistration>().Register(Environment.ProcessPath ?? string.Empty, settings.StartWithLaunchBox);
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or System.Security.SecurityException or IOException)
+        {
+            _logger?.LogError(ex, "Could not record the app location for the LaunchBox plugin");
         }
     }
 
@@ -157,6 +213,11 @@ public partial class App : Application
     private void OnSettingsChanged(object? sender, (AppSettings Old, AppSettings New) change)
     {
         Composition.ApplyLoggingLevel(change.New);
+        if (change.Old.StartWithLaunchBox != change.New.StartWithLaunchBox)
+        {
+            RegisterWithPlugin(change.New);
+        }
+
         if (change.Old.StartWithWindows != change.New.StartWithWindows)
         {
             try

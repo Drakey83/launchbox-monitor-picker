@@ -9,16 +9,28 @@ namespace LaunchBoxMonitorPicker.LaunchBoxPlugin;
 /// calls it on its UI thread, so every method returns immediately: events are queued and sent to the
 /// helper app on a background thread. Nothing here can throw into LaunchBox or delay a launch.
 /// </summary>
-public sealed class MonitorPickerPlugin : IGameLaunchingPlugin
+public sealed class MonitorPickerPlugin : IGameLaunchingPlugin, ISystemEventsPlugin
 {
     private readonly LaunchEventForwarder _forwarder;
 
     public MonitorPickerPlugin()
-        : this(new LaunchEventForwarder(new PipeEventSender(), LaunchBoxContext.Current()))
+        : this(new LaunchEventForwarder(new PipeEventSender(), LaunchBoxContext.Current(), new RegistryHelperStarter()))
     {
     }
 
     internal MonitorPickerPlugin(LaunchEventForwarder forwarder) => _forwarder = forwarder;
+
+    /// <summary>
+    /// When LaunchBox or Big Box has finished starting, make sure the helper app is running (start it
+    /// in the tray if needed) and let it move the frontend to its monitor. Runs on a worker thread.
+    /// </summary>
+    public void OnEventRaised(string eventType)
+    {
+        if (eventType is "LaunchBoxStartupCompleted" or "BigBoxStartupCompleted")
+        {
+            _forwarder.FrontendStarted();
+        }
+    }
 
     public void OnBeforeGameLaunching(IGame game, IAdditionalApplication app, IEmulator emulator) =>
         _forwarder.Forward(LaunchEventKind.BeforeLaunch, game, app, emulator);
@@ -68,13 +80,50 @@ internal sealed class LaunchEventForwarder
 {
     private readonly IEventSender _sender;
     private readonly LaunchBoxContext _context;
+    private readonly IHelperStarter? _starter;
     private readonly object _gate = new();
     private Task _queue = Task.CompletedTask;
 
-    public LaunchEventForwarder(IEventSender sender, LaunchBoxContext context)
+    public LaunchEventForwarder(IEventSender sender, LaunchBoxContext context, IHelperStarter? starter = null)
     {
         _sender = sender;
         _context = context;
+        _starter = starter;
+    }
+
+    /// <summary>How long a launch waits for a helper the plugin just started to begin listening.</summary>
+    internal static readonly TimeSpan HelperStartWait = TimeSpan.FromSeconds(3);
+
+    /// <summary>
+    /// LaunchBox finished starting. If the helper is running, tell it (it moves LaunchBox to the
+    /// frontend monitor); otherwise start it, passing this LaunchBox folder so it does the same.
+    /// </summary>
+    public void FrontendStarted()
+    {
+        lock (_gate)
+        {
+            _queue = _queue.ContinueWith(
+                _ =>
+                {
+                    try
+                    {
+                        if (_starter is not null && !_starter.IsRunning())
+                        {
+                            _starter.TryStart(_context.Directory);
+                            return;
+                        }
+
+                        _sender.Send(BuildMessage(LaunchEventKind.FrontendStarted, null, null, null).Serialize());
+                    }
+                    catch (Exception)
+                    {
+                        // Never let LaunchBox see an exception.
+                    }
+                },
+                CancellationToken.None,
+                TaskContinuationOptions.None,
+                TaskScheduler.Default);
+        }
     }
 
     /// <summary>The tail of the send queue (tests wait on it).</summary>
@@ -117,7 +166,10 @@ internal sealed class LaunchEventForwarder
             try
             {
                 Pending.Wait(TimeSpan.FromSeconds(1));
-                _sender.SendAndWait(line, BeforeLaunchWait);
+                if (!_sender.SendAndWait(line, BeforeLaunchWait))
+                {
+                    StartHelperAndRetry(line);
+                }
             }
             catch (Exception)
             {
@@ -135,6 +187,29 @@ internal sealed class LaunchEventForwarder
                 CancellationToken.None,
                 TaskContinuationOptions.None,
                 TaskScheduler.Default);
+        }
+    }
+
+    /// <summary>
+    /// The helper was not reachable: if it is not running (closed, or LaunchBox started before it),
+    /// start it and give it a few seconds to start listening, so this game is still routed.
+    /// </summary>
+    private void StartHelperAndRetry(string line)
+    {
+        if (_starter is null || _starter.IsRunning() || !_starter.TryStart(_context.Directory))
+        {
+            return;
+        }
+
+        var deadline = DateTime.UtcNow + HelperStartWait;
+        while (DateTime.UtcNow < deadline)
+        {
+            if (_sender.SendAndWait(line, BeforeLaunchWait))
+            {
+                return;
+            }
+
+            Thread.Sleep(200);
         }
     }
 

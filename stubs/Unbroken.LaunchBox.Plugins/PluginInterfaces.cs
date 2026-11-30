@@ -43,4 +43,9 @@ namespace Unbroken.LaunchBox.Plugins
 
         void OnGameExited();
     }
+
+    public interface ISystemEventsPlugin
+    {
+        void OnEventRaised(string eventType);
+    }
 }

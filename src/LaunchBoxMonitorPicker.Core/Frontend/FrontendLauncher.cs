@@ -54,19 +54,10 @@ public sealed class FrontendLauncher
             return FrontendLaunchResult.NotConfigured;
         }
 
-        var monitors = _monitors.GetMonitors();
-        var resolution = MonitorResolver.Resolve(settings.FrontendMonitor, monitors);
-        if (resolution is null)
+        var target = ResolveTarget(settings);
+        if (target is null)
         {
             return FrontendLaunchResult.PlacementFailed;
-        }
-
-        if (resolution.IsFallback)
-        {
-            _notifications.Notify(
-                "Frontend monitor not found",
-                $"{settings.FrontendMonitor?.FriendlyName} is not connected; LaunchBox will open on the primary monitor.",
-                NotificationLevel.Warning);
         }
 
         if (FrontendPlacer.FindFrontendProcesses(install, _processes).Count == 0)
@@ -84,7 +75,46 @@ public sealed class FrontendLauncher
             _logger.LogInformation("LaunchBox in {Dir} is already running; only moving its window", install.Directory);
         }
 
-        var placer = new FrontendPlacer(install, resolution.Monitor, _windows, _processes, _monitors, _time, _logger);
+        return await PlaceAsync(install, target, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Moves an already starting or running LaunchBox / Big Box (for example one the user opened
+    /// directly, which then started this app through the plugin) to the frontend monitor.
+    /// </summary>
+    public async Task<FrontendLaunchResult> PlaceRunningAsync(string launchBoxDirectory, AppSettings settings, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        var install = LaunchBoxLocator.TryResolve(launchBoxDirectory);
+        if (install is null)
+        {
+            _logger.LogWarning("Cannot place LaunchBox: '{Dir}' is not a LaunchBox folder", launchBoxDirectory);
+            return FrontendLaunchResult.NotConfigured;
+        }
+
+        var target = ResolveTarget(settings);
+        return target is null
+            ? FrontendLaunchResult.PlacementFailed
+            : await PlaceAsync(install, target, cancellationToken).ConfigureAwait(false);
+    }
+
+    private MonitorInfo? ResolveTarget(AppSettings settings)
+    {
+        var resolution = MonitorResolver.Resolve(settings.FrontendMonitor, _monitors.GetMonitors());
+        if (resolution is { IsFallback: true })
+        {
+            _notifications.Notify(
+                "Frontend monitor not found",
+                $"{settings.FrontendMonitor?.FriendlyName} is not connected; LaunchBox will open on the primary monitor.",
+                NotificationLevel.Warning);
+        }
+
+        return resolution?.Monitor;
+    }
+
+    private async Task<FrontendLaunchResult> PlaceAsync(LaunchBoxInstall install, MonitorInfo target, CancellationToken cancellationToken)
+    {
+        var placer = new FrontendPlacer(install, target, _windows, _processes, _monitors, _time, _logger);
         while (!placer.IsFinished)
         {
             placer.Tick();

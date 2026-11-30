@@ -144,6 +144,15 @@ public interface IBackdropService
     IDisposable Show(PixelRect bounds, nint gameWindow);
 }
 
+/// <summary>
+/// Records where the app is and whether the LaunchBox plugin may start it (see
+/// <see cref="Ipc.HelperRegistration"/>).
+/// </summary>
+public interface IHelperRegistration
+{
+    void Register(string executablePath, bool startWithLaunchBox);
+}
+
 /// <summary>Registers the app to start when the user signs in to Windows.</summary>
 public interface IStartupRegistration
 {

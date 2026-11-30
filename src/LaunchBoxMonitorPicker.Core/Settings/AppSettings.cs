@@ -111,6 +111,13 @@ public sealed record AppSettings
     /// <summary>Start the frontend when the app starts.</summary>
     public bool StartFrontendOnLaunch { get; init; } = true;
 
+    /// <summary>
+    /// Let the LaunchBox plugin start this app (in the tray) whenever LaunchBox or Big Box starts, or
+    /// when a game is launched while the app is closed. On by default: this is what makes routing
+    /// work no matter how LaunchBox is opened.
+    /// </summary>
+    public bool StartWithLaunchBox { get; init; } = true;
+
     /// <summary>Start the app when Windows starts. Off by default.</summary>
     public bool StartWithWindows { get; init; }
 

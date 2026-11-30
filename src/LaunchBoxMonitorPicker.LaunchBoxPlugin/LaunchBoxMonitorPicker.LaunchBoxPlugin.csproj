@@ -20,6 +20,7 @@
   <ItemGroup>
     <Compile Include="..\LaunchBoxMonitorPicker.Core\Ipc\LaunchEventMessage.cs" Link="Shared\LaunchEventMessage.cs" />
     <Compile Include="..\LaunchBoxMonitorPicker.Core\Ipc\PipeNames.cs" Link="Shared\PipeNames.cs" />
+    <Compile Include="..\LaunchBoxMonitorPicker.Core\Ipc\HelperRegistration.cs" Link="Shared\HelperRegistration.cs" />
   </ItemGroup>
 
   <ItemGroup>

@@ -38,6 +38,17 @@ public sealed class RunKeyStartupRegistration : IStartupRegistration
     }
 }
 
+/// <summary>Writes HKCU\Software\LaunchBoxMonitorPicker for the LaunchBox plugin.</summary>
+public sealed class RegistryHelperRegistration : IHelperRegistration
+{
+    public void Register(string executablePath, bool startWithLaunchBox)
+    {
+        using var key = Registry.CurrentUser.CreateSubKey(LaunchBoxMonitorPicker.Core.Ipc.HelperRegistration.RegistryKeyPath, writable: true);
+        key.SetValue(LaunchBoxMonitorPicker.Core.Ipc.HelperRegistration.ExePathValue, executablePath, RegistryValueKind.String);
+        key.SetValue(LaunchBoxMonitorPicker.Core.Ipc.HelperRegistration.StartWithLaunchBoxValue, startWithLaunchBox ? 1 : 0, RegistryValueKind.DWord);
+    }
+}
+
 /// <summary>Installed-programs entries (Inno Setup, eXo installers, LaunchBox's own installer).</summary>
 public sealed class UninstallRegistryCandidateSource : ILaunchBoxCandidateSource
 {

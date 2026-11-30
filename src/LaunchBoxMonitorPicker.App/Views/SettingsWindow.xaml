@@ -36,6 +36,8 @@
             <TextBlock Style="{StaticResource Hint}" Text="eXo games may show a menu in a console window before the emulator opens; the wait covers that." />
 
             <TextBlock Text="Startup" Style="{StaticResource Subheading}" />
+            <CheckBox x:Name="StartWithLaunchBox" Content="Start automatically when LaunchBox or Big Box starts (recommended)" />
+            <TextBlock Style="{StaticResource Hint}" Margin="20,0,0,6" Text="The LaunchBox plugin starts this app in the tray whenever LaunchBox opens, and moves LaunchBox to its monitor. If the app was closed, it is started again when you launch a game." />
             <CheckBox x:Name="StartWithWindows" Content="Start LaunchBox Monitor Picker when Windows starts" />
             <CheckBox x:Name="StartFrontend" Content="Start LaunchBox when LaunchBox Monitor Picker starts (not when started with Windows)" />
 
