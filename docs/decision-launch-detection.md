@@ -218,7 +218,8 @@ eXo's DOSBox 0.74, DOSBox Staging, ScummVM and DREAMM:
 
 This trades the brief "never block a launch" for a launch held for about a second. The brief allows
 bounded waits ("every move must have a timeout"), and the user explicitly asked for this behaviour.
-It is a setting, on by default.
+It is a setting, on by default. *(Superseded: it rearranged other windows on a real five-monitor
+setup and has been off by default and marked experimental since 0.2.2; see Addendum 2.)*
 
 ## Addendum 2 (2026-11-29): window-creation hook instead of a primary-display switch
 

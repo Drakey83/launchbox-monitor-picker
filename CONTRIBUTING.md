@@ -9,12 +9,18 @@ Thanks for helping. Bug reports with a log file attached are the most useful con
 3. Open a [bug report](https://github.com/Drakey83/launchbox-monitor-picker/issues/new?template=bug_report.yml).
    Attach the newest file from `%APPDATA%\LaunchBoxMonitorPicker\logs` (tray → **Open Log Folder**).
    Say which game, collection and emulator it was, and describe your monitors.
+4. For stutter or slowdown in a DOSBox game, also turn on **Measure DOSBox games while they run**,
+   play for a minute, and attach `game-timing.log` from the same folder.
 
 ## Development
 
 - Windows 10 or 11, .NET 8 SDK. Visual Studio 2022, Rider and VS Code all work.
+- The native window-creation hook (`native/hook`, C) needs the Visual Studio C++ build tools. Build it
+  with `./build/native.ps1` (x86 and x64, warnings as errors); the app build copies it into `hook\`.
 - `dotnet build -c Release` builds everything with warnings treated as errors, as CI does.
 - `dotnet test -c Release` runs all tests.
+- Test emulator changes on real hardware with the game routed by the app, in a scene with mouse
+  movement, and check `game-timing.log` with measuring turned on.
 
 ### Ground rules
 
