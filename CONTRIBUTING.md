@@ -57,5 +57,6 @@ Thanks for helping. Bug reports with a log file attached are the most useful con
 2. Set `<VersionPrefix>` in `Directory.Build.props`.
 3. Commit, then push a tag such as `v1.0.1`. The Release workflow builds, tests and publishes. Versions
    starting with `0.` are published as pre-releases, all others as stable releases.
-4. `./build/download-stats.ps1` shows downloads per release from GitHub's own counters (installer,
+4. Download statistics: the live page https://drakey83.github.io/launchbox-monitor-picker/ (from
+   `docs/index.html`, published by GitHub Pages), or `./build/download-stats.ps1` for downloads per release from GitHub's own counters (installer,
    portable zip, and roughly how many were in-app updates). The app itself sends nothing.
