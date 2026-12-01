@@ -154,7 +154,11 @@ See [docs/known-limitations.md](docs/known-limitations.md) for what can't be don
 
 ## Build from source
 
-Requirements: Windows 10 or 11 and the [.NET 8 SDK](https://dotnet.microsoft.com/download).
+Requirements: Windows 10 or 11, the [.NET 10 SDK](https://dotnet.microsoft.com/download), and the
+Visual Studio C++ build tools for the native hook (`./build/native.ps1`). The app targets .NET 10; the
+LaunchBox plugin targets .NET Core 3.1 so it loads in every LaunchBox from 11.x to 14.x (see
+[known limitations](docs/known-limitations.md#plugin-target-framework)). Releases are self-contained:
+users don't install .NET.
 
 ```powershell
 git clone https://github.com/Drakey83/launchbox-monitor-picker.git
@@ -163,7 +167,7 @@ dotnet build -c Release
 dotnet test -c Release
 ```
 
-The app is built to `src/LaunchBoxMonitorPicker.App/bin/Release/net8.0-windows/`, with the plugin
+The app is built to `src/LaunchBoxMonitorPicker.App/bin/Release/net10.0-windows/`, with the plugin
 loader and runtime in its `plugin` subfolder.
 
 To package a release: install [Inno Setup 6](https://jrsoftware.org/isinfo.php), then run:

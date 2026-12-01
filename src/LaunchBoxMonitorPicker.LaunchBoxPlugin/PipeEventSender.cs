@@ -33,10 +33,15 @@ internal sealed class PipeEventSender : IEventSender
                 return LaunchAck.Ok;
             }
 
-            using var cts = new CancellationTokenSource(timeout);
             using var reader = new StreamReader(client, Encoding.UTF8, false, 256, leaveOpen: true);
-            var reply = reader.ReadLineAsync(cts.Token).AsTask().GetAwaiter().GetResult();
-            return LaunchAck.TryParse(reply);
+            var read = reader.ReadLineAsync();
+            if (!read.Wait(timeout))
+            {
+                // No reply in time: closing the pipe (end of using) ends the pending read.
+                return null;
+            }
+
+            return LaunchAck.TryParse(read.Result);
         }
         catch (Exception ex) when (ex is TimeoutException or IOException or UnauthorizedAccessException or InvalidOperationException or OperationCanceledException)
         {

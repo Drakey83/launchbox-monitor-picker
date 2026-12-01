@@ -2,13 +2,14 @@
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <TargetFramework>net8.0-windows</TargetFramework>
+    <TargetFramework>net10.0-windows</TargetFramework>
     <UseWPF>true</UseWPF>
     <!-- WinForms is used only for the tray icon (NotifyIcon). -->
     <UseWindowsForms>true</UseWindowsForms>
     <RootNamespace>LaunchBoxMonitorPicker.App</RootNamespace>
     <AssemblyName>LaunchBoxMonitorPicker</AssemblyName>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
     <!-- DPI awareness (PerMonitorV2) is declared in app.manifest for WPF; this WinForms analyzer rule does not apply. -->
     <NoWarn>$(NoWarn);WFAC010</NoWarn>
@@ -57,8 +58,8 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PluginFile Include="$(MSBuildThisFileDirectory)..\LaunchBoxMonitorPicker.LaunchBoxPlugin.Loader\bin\$(Configuration)\net8.0-windows\LaunchBoxMonitorPicker.LaunchBoxPlugin.dll" />
-    <PluginFile Include="$(MSBuildThisFileDirectory)..\LaunchBoxMonitorPicker.LaunchBoxPlugin\bin\$(Configuration)\net8.0-windows\LaunchBoxMonitorPicker.PluginRuntime.dll" />
+    <PluginFile Include="$(MSBuildThisFileDirectory)..\LaunchBoxMonitorPicker.LaunchBoxPlugin.Loader\bin\$(Configuration)\netcoreapp3.1\LaunchBoxMonitorPicker.LaunchBoxPlugin.dll" />
+    <PluginFile Include="$(MSBuildThisFileDirectory)..\LaunchBoxMonitorPicker.LaunchBoxPlugin\bin\$(Configuration)\netcoreapp3.1\LaunchBoxMonitorPicker.PluginRuntime.dll" />
   </ItemGroup>
 
   <!-- Native window-creation hook (built by build/native.ps1), shipped in hook\x86 and hook\x64. -->

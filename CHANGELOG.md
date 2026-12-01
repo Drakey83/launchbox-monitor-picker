@@ -6,6 +6,20 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **The plugin now loads in every LaunchBox from 11.x to 14.x.** It runs inside LaunchBox's own
+  process, and up to 0.4.13 it was built for .NET 8, so LaunchBox versions on older .NET (11.x on
+  .NET Core 3.1, 12.x–13.1x on .NET 6) could not load it and games in those collections (for example
+  eXoWin3x, eXoScummVM, eXoDREAMM) were not routed. The plugin now targets .NET Core 3.1, which every
+  LaunchBox version can load. A new test checks the plugin against the real runtime of each installed
+  LaunchBox.
+
+### Changed
+
+- Built with the .NET 10 SDK; the app targets .NET 10 (still self-contained, nothing to install).
+- Per-monitor DPI awareness is set in code at startup instead of in the app manifest (same effect).
+
 ## [0.4.13] - 2026-11-30
 
 ### Changed

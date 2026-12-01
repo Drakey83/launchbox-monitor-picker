@@ -50,7 +50,7 @@ internal sealed record LaunchBoxContext(int ProcessId, string Directory)
         var directory = string.Empty;
         try
         {
-            directory = Path.GetDirectoryName(Environment.ProcessPath) ?? string.Empty;
+            directory = Path.GetDirectoryName(CurrentProcess.Path) ?? string.Empty;
 
             // LaunchBox 11+ runs from <install>\Core; report the install folder.
             if (string.Equals(Path.GetFileName(directory), "Core", StringComparison.OrdinalIgnoreCase))
@@ -63,7 +63,7 @@ internal sealed record LaunchBoxContext(int ProcessId, string Directory)
             // Leave empty; the helper does not need it to route.
         }
 
-        return new LaunchBoxContext(Environment.ProcessId, directory);
+        return new LaunchBoxContext(CurrentProcess.Id, directory);
     }
 }
 
@@ -307,6 +307,32 @@ internal sealed class LaunchEventForwarder
         catch (Exception)
         {
             // Helper not running, pipe busy, anything: the game launches normally regardless.
+        }
+    }
+}
+
+/// <summary>
+/// The current process (LaunchBox). Environment.ProcessId and ProcessPath need .NET 5/6; the plugin runs
+/// on .NET Core 3.1 and later, so they are read from the Process class once.
+/// </summary>
+internal static class CurrentProcess
+{
+    private static readonly System.Diagnostics.Process Self = System.Diagnostics.Process.GetCurrentProcess();
+
+    public static int Id { get; } = Self.Id;
+
+    public static string? Path
+    {
+        get
+        {
+            try
+            {
+                return Self.MainModule?.FileName;
+            }
+            catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or NotSupportedException)
+            {
+                return null;
+            }
         }
     }
 }

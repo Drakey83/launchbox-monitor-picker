@@ -145,14 +145,15 @@ allows building both.
 
 ### Plugin target framework
 
-- LaunchBox 14.1 itself targets **.NET 10**.
-- This repository builds with the **.NET 8 SDK (LTS)**. That is the toolchain on
-  the development machine and the floor the brief sets. The plugin therefore
-  targets `net8.0-windows`.
-- That is safe:
-  - .NET runs assemblies built for an older runtime inside a newer one. eXo's own
-    plugin targets .NET 6 and loads in the same LaunchBox.
-  - The plugin references only `System.*` and the LaunchBox plugin interfaces.
+- LaunchBox 14.1 itself targets **.NET 10**, but older LaunchBox versions that eXo collections still
+  ship run on .NET 9, .NET 6 and .NET Core 3.1 (LaunchBox 11.x).
+- *(Updated for 1.0.0.)* The repository builds with the **.NET 10 SDK**. The app targets .NET 10; the
+  plugin targets **.NET Core 3.1**, the oldest runtime of any supported LaunchBox, because:
+  - .NET runs assemblies built for an older runtime inside a newer one (eXo's own plugin targets
+    .NET 6 and loads in LaunchBox 14.1), but not the other way round;
+  - up to 0.4.13 the plugin targeted .NET 8 and did not load in LaunchBox 13.1x and older.
+- The plugin references only `System.*` and the LaunchBox plugin interfaces. See
+  docs/known-limitations.md, "Plugin target framework".
 - To compile without redistributing LaunchBox's proprietary DLL, the plugin
   references a small stub assembly named `Unbroken.LaunchBox.Plugins` (under
   `stubs/`). The stub declares only the interface members the plugin uses.

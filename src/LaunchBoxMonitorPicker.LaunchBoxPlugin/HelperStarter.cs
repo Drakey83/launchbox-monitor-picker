@@ -23,13 +23,12 @@ internal sealed class RegistryHelperStarter : IHelperStarter
     /// </summary>
     internal static string? FindHelper()
     {
-        using var key = Registry.CurrentUser.OpenSubKey(HelperRegistration.RegistryKeyPath);
-        if (key?.GetValue(HelperRegistration.StartWithLaunchBoxValue) is int and 0)
+        if (UserRegistry.ReadDword(HelperRegistration.RegistryKeyPath, HelperRegistration.StartWithLaunchBoxValue) == 0)
         {
             return null;
         }
 
-        if (key?.GetValue(HelperRegistration.ExePathValue) is string recorded && File.Exists(recorded))
+        if (UserRegistry.ReadString(HelperRegistration.RegistryKeyPath, HelperRegistration.ExePathValue) is { } recorded && File.Exists(recorded))
         {
             return recorded;
         }

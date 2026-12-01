@@ -14,7 +14,11 @@ Thanks for helping. Bug reports with a log file attached are the most useful con
 
 ## Development
 
-- Windows 10 or 11, .NET 8 SDK. Visual Studio 2022, Rider and VS Code all work.
+- Windows 10 or 11 and the .NET 10 SDK (`global.json`), with an editor that supports .NET 10
+  (current Visual Studio, Rider or VS Code).
+- The LaunchBox plugin projects target .NET Core 3.1 on purpose (they run inside every LaunchBox from
+  11.x on). Only use APIs that exist there; `LaunchBoxRuntimeCompatibilityTests` checks this against
+  every LaunchBox installed on your machine.
 - The native window-creation hook (`native/hook`, C) needs the Visual Studio C++ build tools. Build it
   with `./build/native.ps1` (x86 and x64, warnings as errors); the app build copies it into `hook\`.
 - `dotnet build -c Release` builds everything with warnings treated as errors, as CI does.

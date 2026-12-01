@@ -93,12 +93,29 @@ rules, window class and size. See `docs/decision-launch-detection.md`.
 
 ## Plugin target framework
 
-LaunchBox 14.1 runs on .NET 10. This project builds with the .NET 8 SDK (LTS), so the plugin
-targets `net8.0-windows`. LaunchBox loads plugins built for older .NET, as eXo's own .NET 6 plugin
-shows.
+The app is built for .NET 10 and ships self-contained, so nobody installs a .NET runtime for it.
 
-**To move to .NET 10:** install the .NET 10 SDK, change `TargetFramework` to `net10.0`/`net10.0-windows`
-in the project files, and set `global.json` to 10.0.
+The plugin is different: it runs inside LaunchBox's own process, on whatever .NET that LaunchBox
+version runs on, and eXo collections ship different LaunchBox versions:
+
+| LaunchBox | Runs on | Example |
+|---|---|---|
+| 11.x | .NET Core 3.1 (installed runtime) | eXoWin3x (11.9) |
+| 12.x – 13.1x | .NET 6 | eXoDREAMM (13.15), eXoScummVM (13.11) |
+| 13.2x | .NET 9 | eXoWin9x (13.24) |
+| 14.x | .NET 10 | eXoDOS (14.1) |
+
+An assembly built for an older .NET loads in every newer one, but one built for a newer .NET does
+not load in an older one at all. So the plugin's three assemblies (loader, runtime, and the
+compile-time stub of LaunchBox's API) target **.NET Core 3.1** and work in every LaunchBox above.
+Up to 0.4.13 they targeted .NET 8, so the plugin did not load in LaunchBox 13.1x and older, and games
+in those collections were not routed.
+
+.NET Core 3.1 is out of support. That only matters for building: the SDK's end-of-life check is turned
+off for those three projects on purpose (`CheckEolTargetFramework`), and they use a few small
+replacements for newer APIs (`src/Shared`). A test (`LaunchBoxRuntimeCompatibilityTests`) checks every
+framework type and member the plugin uses against the real runtime of each LaunchBox installed on the
+build machine.
 
 ## Big Box
 

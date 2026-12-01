@@ -7,7 +7,10 @@
     See docs/decision-launch-detection.md.
   -->
   <PropertyGroup>
-    <TargetFramework>net8.0</TargetFramework>
+    <TargetFramework>netcoreapp3.1</TargetFramework>
+    <!-- Same target as the plugin it stands in for (see the plugin project). -->
+    <CheckEolTargetFramework>false</CheckEolTargetFramework>
+    <LangVersion>latest</LangVersion>
     <AssemblyName>Unbroken.LaunchBox.Plugins</AssemblyName>
     <RootNamespace>Unbroken.LaunchBox.Plugins</RootNamespace>
     <AssemblyVersion>1.0.0.0</AssemblyVersion>

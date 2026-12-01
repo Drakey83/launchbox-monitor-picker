@@ -177,7 +177,17 @@ internal sealed class RuntimeHost
         using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
         {
             bytes = new byte[stream.Length];
-            stream.ReadExactly(bytes);
+            var read = 0;
+            while (read < bytes.Length)
+            {
+                var n = stream.Read(bytes, read, bytes.Length - read);
+                if (n == 0)
+                {
+                    throw new IOException($"{path} ended early (it is being replaced)");
+                }
+
+                read += n;
+            }
         }
 
         var generation = Interlocked.Increment(ref _generation);
@@ -244,8 +254,8 @@ internal static class RuntimeLocator
     {
         try
         {
-            using var key = Registry.CurrentUser.OpenSubKey(HelperRegistration.RegistryKeyPath);
-            if (key?.GetValue(HelperRegistration.ExePathValue) is string exe && Path.GetDirectoryName(exe) is { Length: > 0 } dir)
+            if (UserRegistry.ReadString(HelperRegistration.RegistryKeyPath, HelperRegistration.ExePathValue) is { } exe &&
+                Path.GetDirectoryName(exe) is { Length: > 0 } dir)
             {
                 var recorded = RuntimePath(dir);
                 if (File.Exists(recorded))
@@ -282,6 +292,12 @@ internal static class LoaderLog
             File.Delete(file);
         }
 
-        File.AppendAllText(file, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff} [pid {Environment.ProcessId}] {message}{Environment.NewLine}");
+        File.AppendAllText(file, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff} [pid {CurrentProcess.Id}] {message}{Environment.NewLine}");
     }
+}
+
+/// <summary>The current process's id; Environment.ProcessId needs .NET 5, and this runs on .NET Core 3.1.</summary>
+internal static class CurrentProcess
+{
+    public static readonly int Id = System.Diagnostics.Process.GetCurrentProcess().Id;
 }

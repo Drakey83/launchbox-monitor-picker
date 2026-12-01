@@ -8,7 +8,17 @@
     into LaunchBox's process.
   -->
   <PropertyGroup>
-    <TargetFramework>net8.0-windows</TargetFramework>
+    <!--
+      Runs inside LaunchBox's own process, so it targets the oldest .NET that LaunchBox versions
+      still in use run on: LaunchBox 11.x runs on .NET Core 3.1 (eXoWin3x ships 11.9), 12.x-13.1x on
+      .NET 6, 13.2x on .NET 9, 14.x on .NET 10. An assembly built for an older runtime loads in all
+      newer ones; one built for a newer runtime does not load in older ones at all. .NET Core 3.1 is
+      out of support, so the SDK's end-of-life check is turned off for this project only, on purpose.
+      See docs/known-limitations.md, "Plugin target framework".
+    -->
+    <TargetFramework>netcoreapp3.1</TargetFramework>
+    <CheckEolTargetFramework>false</CheckEolTargetFramework>
+    <LangVersion>latest</LangVersion>
     <AssemblyName>LaunchBoxMonitorPicker.PluginRuntime</AssemblyName>
     <RootNamespace>LaunchBoxMonitorPicker.LaunchBoxPlugin</RootNamespace>
     <EnableDynamicLoading>true</EnableDynamicLoading>
@@ -26,6 +36,11 @@
     <Compile Include="..\LaunchBoxMonitorPicker.Core\Ipc\PipeNames.cs" Link="Shared\PipeNames.cs" />
     <Compile Include="..\LaunchBoxMonitorPicker.Core\Ipc\HelperRegistration.cs" Link="Shared\HelperRegistration.cs" />
     <Compile Include="..\LaunchBoxMonitorPicker.Core\Ipc\LaunchAck.cs" Link="Shared\LaunchAck.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="..\Shared\IsExternalInit.cs" Link="Shared\IsExternalInit.cs" />
+    <Compile Include="..\Shared\UserRegistry.cs" Link="Shared\UserRegistry.cs" />
   </ItemGroup>
 
   <ItemGroup>

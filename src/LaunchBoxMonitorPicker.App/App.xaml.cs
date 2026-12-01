@@ -16,6 +16,29 @@ namespace LaunchBoxMonitorPicker.App;
 
 public partial class App : Application
 {
+    /// <summary>
+    /// Per-monitor DPI awareness (PerMonitorV2) for the whole process, set before WPF or WinForms create
+    /// any window: every coordinate the app reads or sets is then in real pixels on every monitor.
+    /// (It used to be in app.manifest; .NET 10's WinForms analyzer asks for code instead.)
+    /// </summary>
+    static App()
+    {
+        try
+        {
+            SetProcessDpiAwarenessContext(DpiAwarenessContextPerMonitorAwareV2);
+        }
+        catch (EntryPointNotFoundException)
+        {
+            // Windows 10 before 1703; the app requires a later version anyway.
+        }
+    }
+
+    private static readonly nint DpiAwarenessContextPerMonitorAwareV2 = -4;
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
+    private static extern bool SetProcessDpiAwarenessContext(nint value);
+
     private const string MutexName = @"Local\LaunchBoxMonitorPicker.SingleInstance";
     private const string ShowSettingsEventName = @"Local\LaunchBoxMonitorPicker.ShowSettings";
 
