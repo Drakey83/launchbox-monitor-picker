@@ -382,6 +382,49 @@ public class GameSessionTests
         Assert.True(session.IsEnded);
     }
 
+    private const string ScummVm = @"E:\eXoDOS\eXoDOS\eXo\emulators\scmvm\svn2.7_5300\scummvm.exe";
+
+    [Fact]
+    public void Scummvm_started_fullscreen_is_not_toggled_back_to_a_window_when_it_opens_the_game()
+    {
+        // From a real log (eXo, "-f"): ScummVM's first window fills the CRT by itself, then it closes it
+        // and opens the game in a new, briefly small window that goes fullscreen on its own. Alt+Enter
+        // would toggle it back to a window, so it must not be sent.
+        var session = CreateSession();
+        LaunchEmulator(ScummVm, Crt.Bounds);
+        Run(session, _time, TimeSpan.FromSeconds(1));
+        Assert.Equal(GameSessionState.Placed, session.State);
+
+        _windows.Remove(GameWindow);
+        Run(session, _time, TimeSpan.FromSeconds(1));
+        const nint gameWindow = 0x31;
+        _windows.Add(new WindowInfo
+        {
+            Handle = gameWindow, ProcessId = EmulatorPid, ClassName = "SDL_app", Title = "Alpha Polaris",
+            Bounds = new PixelRect(Crt.Bounds.X + 344, Crt.Bounds.Y + 236, 336, 239), IsVisible = true, HasFrame = true,
+        });
+        Run(session, _time, TimeSpan.FromSeconds(2));
+        _windows.Update(gameWindow, w => w with { Bounds = Crt.Bounds, HasFrame = false }); // its own fullscreen
+        Run(session, _time, TimeSpan.FromSeconds(2));
+
+        Assert.Equal(GameSessionState.Placed, session.State);
+        Assert.Equal(Crt.Bounds, _windows.Get(gameWindow).Bounds);
+        Assert.DoesNotContain(_windows.Calls, c => c.StartsWith("Hotkey", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Hotkey_waits_for_an_emulator_that_goes_fullscreen_by_itself_shortly_after_opening()
+    {
+        var session = CreateSession();
+        LaunchEmulator(ScummVm, new PixelRect(1400, 480, 640, 480));
+        Run(session, _time, TimeSpan.FromSeconds(1));
+        _windows.Update(GameWindow, w => w with { Bounds = Crt.Bounds, HasFrame = false });
+        Run(session, _time, TimeSpan.FromSeconds(1));
+
+        Assert.Equal(GameSessionState.Placed, session.State);
+        Assert.DoesNotContain(_windows.Calls, c => c.StartsWith("Hotkey", StringComparison.Ordinal));
+    }
+
     [Fact]
     public void Ends_when_all_game_processes_exit_even_if_crash_means_no_exit_event()
     {

@@ -51,6 +51,13 @@ public sealed record GameSessionOptions
 
     public TimeSpan NativeFullscreenTimeout { get; init; } = TimeSpan.FromSeconds(3);
 
+    /// <summary>
+    /// How long a window must stay windowed on the game monitor before the emulator's fullscreen
+    /// hotkey is sent. An emulator set to start fullscreen (eXo's ScummVM with -f) may still be
+    /// getting there; the hotkey would then toggle it back to a window.
+    /// </summary>
+    public TimeSpan NativeHotkeyDelay { get; init; } = TimeSpan.FromSeconds(1.5);
+
     /// <summary>How long all game processes must be gone before the session ends on its own.</summary>
     public TimeSpan ProcessGoneGrace { get; init; } = TimeSpan.FromSeconds(2);
 
@@ -94,6 +101,7 @@ public sealed class GameSession
     private volatile bool _endRequested;
     private long _launchBoxExitedTicks; // UTC ticks; 0 until LaunchBox reports the exit (set from the pipe thread)
     private bool _loggedHandOff;
+    private bool _fullscreensItself; // a window of this game filled the game monitor without our hotkey
     private volatile bool _suspended;
     private bool _sizeLocked;
     private IDisposable? _backdrop;
@@ -324,6 +332,7 @@ public sealed class GameSession
         // Already exactly where we want it (e.g. emulator remembered its position)?
         if (_wantFullscreen && window.Bounds.ApproximatelyEquals(target.Bounds))
         {
+            _fullscreensItself = true;
             Transition(GameSessionState.Placed, "window already fills the game monitor");
             return;
         }
@@ -417,11 +426,33 @@ public sealed class GameSession
             return;
         }
 
+        // The emulator went fullscreen on the game monitor by itself while being placed.
+        if (_wantFullscreen && !_usingBorderless && window.Bounds.ApproximatelyEquals(target.Bounds))
+        {
+            _fullscreensItself = true;
+            Transition(GameSessionState.Placed, "emulator went fullscreen on the game monitor by itself");
+            return;
+        }
+
         if (IsAtExpected(window, target))
         {
             var method = _game?.Profile?.Fullscreen ?? FullscreenMethod.Borderless;
             if (_wantFullscreen && !_usingBorderless && method == FullscreenMethod.NativeHotkey)
             {
+                // The hotkey toggles. If this emulator goes fullscreen on its own (it did earlier in
+                // this game, e.g. ScummVM's launcher before the game window), sending it would turn
+                // fullscreen off; wait for the emulator instead (borderless if it never gets there).
+                if (_fullscreensItself)
+                {
+                    Transition(GameSessionState.AwaitingNativeFullscreen, "emulator goes fullscreen by itself; waiting for it instead of sending the hotkey");
+                    return;
+                }
+
+                if (now - _stateEnteredAt < _options.NativeHotkeyDelay)
+                {
+                    return;
+                }
+
                 var hotkey = _game?.Profile?.Hotkey ?? FullscreenHotkey.None;
                 if (hotkey != FullscreenHotkey.None && _windows.SendHotkey(window.Handle, hotkey))
                 {

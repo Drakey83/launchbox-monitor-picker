@@ -16,6 +16,12 @@ All notable changes to this project are documented here. The format follows
   the launch started are still running, the app now keeps following them and routes the emulator's
   window as usual; the session ends when they close. A leftover process that never shows a window is
   let go after the window search timeout. This applies to any launcher that hands off and exits early.
+- **ScummVM games ended up as a small window on the game monitor instead of fullscreen.** With eXo's
+  fullscreen setting, ScummVM goes fullscreen by itself, also when it closes its launcher and opens
+  the game in a new window. The app sent Alt+Enter to that new window, which toggled ScummVM's
+  fullscreen off (ScummVM then also saved `fullscreen=false`). The fullscreen hotkey is no longer sent
+  to an emulator that went fullscreen by itself earlier in the same game, and otherwise only after
+  the window has stayed windowed on the game monitor for 1.5 seconds.
 
 ## [1.0.0] - 2026-11-30
 
