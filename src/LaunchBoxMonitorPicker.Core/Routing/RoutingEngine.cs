@@ -189,7 +189,7 @@ public sealed class RoutingEngine : IDisposable
                         _sessions.TryGetValue(message.LaunchBoxProcessId, out exited);
                     }
 
-                    exited?.RequestEnd();
+                    exited?.LaunchBoxReportedExit();
                     Tick();
                     break;
                 default:

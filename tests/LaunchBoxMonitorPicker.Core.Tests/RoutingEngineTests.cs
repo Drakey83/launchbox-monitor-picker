@@ -88,7 +88,38 @@ public sealed class RoutingEngineTests : IDisposable
         var active = Assert.Single(_engine.GetActiveGames());
         Assert.Equal(GameSessionState.Placed, active.State);
 
+        // LaunchBox reports the exit once the process it started (cmd) has ended.
+        _processes.Kill(300);
+        _windows.Remove(0x30);
+        _processes.Kill(200);
         _engine.HandleMessage(Message(LaunchEventKind.Exited));
+        Assert.Empty(_engine.GetActiveGames());
+    }
+
+    [Fact]
+    public void Emulator_started_by_a_launcher_that_exits_early_is_still_routed()
+    {
+        // eXo Windows 9x: "start dosbox-x.exe" in the batch file, which then ends; LaunchBox reports
+        // the exit before the emulator's window exists.
+        _engine.HandleMessage(Message(LaunchEventKind.BeforeLaunch));
+        _processes.Add(200, LaunchBoxPid, "cmd.exe", Start.AddMilliseconds(50));
+        _engine.HandleMessage(Message(LaunchEventKind.AfterLaunch));
+        Run(TimeSpan.FromSeconds(1));
+        _processes.Add(300, 200, @"E:\eXo\emulators\dosbox\x98\dosbox-x.exe", _time.GetUtcNow());
+        Run(TimeSpan.FromMilliseconds(100));
+        _processes.Kill(200);
+        _engine.HandleMessage(Message(LaunchEventKind.Exited));
+        Assert.Single(_engine.GetActiveGames());
+
+        Run(TimeSpan.FromSeconds(10));
+        _windows.Add(new WindowInfo { Handle = 0x30, ProcessId = 300, ClassName = "SDL_app", Bounds = new PixelRect(1400, 480, 640, 480), IsVisible = true });
+        Run(TimeSpan.FromSeconds(2));
+        var placed = _windows.Get(0x30).Bounds;
+        Assert.True(Crt.Bounds.Contains(placed.Center.X, placed.Center.Y), $"window at {placed} is not on the game monitor");
+
+        _processes.Kill(300);
+        _windows.Remove(0x30);
+        Run(TimeSpan.FromSeconds(3));
         Assert.Empty(_engine.GetActiveGames());
     }
 
@@ -352,6 +383,7 @@ public sealed class RoutingEngineConcurrencyTests : IDisposable
 
         var tick = Task.Run(engine.Tick);
         Assert.True(windows.Entered.Wait(TimeSpan.FromSeconds(10)));
+        processes.Kill(200); // the game has exited by the time LaunchBox says so
         var exit = Task.Run(() => engine.HandleMessage(new LaunchEventMessage { Kind = LaunchEventKind.Exited, LaunchBoxProcessId = 100 }));
 
         windows.Release.Set();

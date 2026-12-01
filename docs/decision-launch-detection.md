@@ -52,6 +52,12 @@ Consequences:
 
 - The emulator is a **grandchild or later** of LaunchBox
   (LaunchBox → cmd.exe → cmd.exe → dosbox.exe). It is never a direct child.
+- The launcher may end before the game does. eXoWin9x's `9xlaunch.bat` runs
+  `start "" ".\emulators\dosbox\x98\dosbox-x.exe" ...` and exits while Windows 98
+  is still booting, so LaunchBox's "game exited" event arrives before the
+  emulator has a window. That event therefore ends a session only when nothing
+  the launch started is still running; otherwise the session follows the
+  remaining processes (1.0.1).
 - Some games show a console prompt first (install, language or option menus)
   before the emulator window opens.
 - One machine can hold **several LaunchBox installs**, one per eXo collection.

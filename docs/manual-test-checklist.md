@@ -53,7 +53,9 @@ for a moment. That includes the console window, the emulator window, and fullscr
   - [ ] the taskbar is covered.
 - [ ] Launch an eXoDOS game that uses **DOSBox Staging** and one that uses **DOSBox-X**. Same checks.
 - [ ] Launch an **eXoScummVM** game (ScummVM). Same checks.
-- [ ] Launch an **eXoWin9x** game (86Box or PCBox) and an **eXoWin3x** game. Same checks.
+- [ ] Launch an **eXoWin9x** game (DOSBox-X `x98`, started with `start` by `9xlaunch.bat`) and an
+      **eXoWin3x** game. Same checks; the Win9x game must land on the game monitor even though
+      LaunchBox reports it exited while Windows 98 is still booting.
 - [ ] Launch a **non-eXo** platform: RetroArch or MAME if installed. Same checks.
 - [ ] While a game runs: alt-tab to LaunchBox and back. The game stays on its monitor, and
       LaunchBox does not move.

@@ -6,6 +6,17 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-12-01
+
+### Fixed
+
+- **eXo Windows 9x games opened on the main screen.** eXo's Windows 9x launcher starts DOSBox-X with
+  `start` and ends while Windows 98 is still booting, so LaunchBox reported the game as exited before
+  its window appeared and the app stopped routing it. When LaunchBox reports an exit while processes
+  the launch started are still running, the app now keeps following them and routes the emulator's
+  window as usual; the session ends when they close. A leftover process that never shows a window is
+  let go after the window search timeout. This applies to any launcher that hands off and exits early.
+
 ## [1.0.0] - 2026-11-30
 
 First stable release.

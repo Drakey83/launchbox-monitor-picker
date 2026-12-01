@@ -92,6 +92,8 @@ public sealed class GameSession
     private DateTimeOffset _lastCorrectionAt;
     private DateTimeOffset? _processesGoneSince;
     private volatile bool _endRequested;
+    private long _launchBoxExitedTicks; // UTC ticks; 0 until LaunchBox reports the exit (set from the pipe thread)
+    private bool _loggedHandOff;
     private volatile bool _suspended;
     private bool _sizeLocked;
     private IDisposable? _backdrop;
@@ -160,8 +162,16 @@ public sealed class GameSession
 
     public bool IsEnded => State == GameSessionState.Ended;
 
-    /// <summary>Ends the session at the next tick (LaunchBox reported the game exited).</summary>
+    /// <summary>Ends the session at the next tick, whatever is still running.</summary>
     public void RequestEnd() => _endRequested = true;
+
+    /// <summary>
+    /// LaunchBox reported that the process it started has exited. Usually the game is over, but some
+    /// launchers hand off and exit early: eXo's Windows 9x script runs <c>start dosbox-x.exe</c> and
+    /// ends while Windows 98 is still booting. If processes the launch started are still running, the
+    /// session keeps following them and ends when they are gone (or no window ever appears).
+    /// </summary>
+    public void LaunchBoxReportedExit() => Interlocked.CompareExchange(ref _launchBoxExitedTicks, _time.GetUtcNow().UtcTicks, 0);
 
     /// <summary>Advances the state machine. Never throws for OS failures.</summary>
     public void Tick()
@@ -178,6 +188,12 @@ public sealed class GameSession
         if (_endRequested || AllGameProcessesGone(snapshot, now))
         {
             Transition(GameSessionState.Ended, _endRequested ? "LaunchBox reported the game exited" : "all game processes exited");
+            return;
+        }
+
+        var exitedTicks = Interlocked.Read(ref _launchBoxExitedTicks);
+        if (exitedTicks != 0 && LaunchBoxExitEndsSession(snapshot, now, new DateTimeOffset(exitedTicks, TimeSpan.Zero)))
+        {
             return;
         }
 
@@ -215,6 +231,34 @@ public sealed class GameSession
             default:
                 break;
         }
+    }
+
+    /// <summary>Handles LaunchBox's exit report; true when the session ended because of it.</summary>
+    private bool LaunchBoxExitEndsSession(IReadOnlyList<ProcessEntry> snapshot, DateTimeOffset now, DateTimeOffset exitedAt)
+    {
+        if (_tracker.AliveProcesses(snapshot).Count == 0)
+        {
+            Transition(GameSessionState.Ended, "LaunchBox reported the game exited");
+            return true;
+        }
+
+        if (!_loggedHandOff)
+        {
+            _loggedHandOff = true;
+            _logger.LogInformation(
+                "[{Game}] LaunchBox reported the game exited, but the launcher left it running ({Processes}); following it until it closes",
+                Title, string.Join(", ", _tracker.AliveProcesses(snapshot).Select(p => p.ExecutableName).Distinct(StringComparer.OrdinalIgnoreCase)));
+        }
+
+        // Something left behind that never shows a game window (a helper, not a game): don't hold
+        // the game monitor for it forever.
+        if (_game is null && now - exitedAt > _options.WindowSearchTimeout)
+        {
+            Transition(GameSessionState.Ended, "LaunchBox reported the game exited and no game window appeared");
+            return true;
+        }
+
+        return false;
     }
 
     private bool AllGameProcessesGone(IReadOnlyList<ProcessEntry> snapshot, DateTimeOffset now)

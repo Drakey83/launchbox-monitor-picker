@@ -315,6 +315,74 @@ public class GameSessionTests
     }
 
     [Fact]
+    public void Launchbox_exit_report_ends_the_session_when_nothing_is_left_running()
+    {
+        var session = CreateSession();
+        LaunchEmulator(Dosbox074, new PixelRect(1400, 480, 640, 480));
+        Run(session, _time, TimeSpan.FromSeconds(3));
+
+        _processes.Kill(EmulatorPid);
+        _processes.Kill(CmdPid);
+        session.LaunchBoxReportedExit();
+        session.Tick();
+
+        Assert.True(session.IsEnded);
+    }
+
+    private const string DosboxX98 = @"E:\eXoDOS\eXoDOS\eXo\emulators\dosbox\x98\dosbox-x.exe";
+
+    [Fact]
+    public void Follows_an_emulator_the_launcher_left_running_after_launchbox_reports_exit()
+    {
+        // eXo Windows 9x: the batch file runs "start dosbox-x.exe" and ends while Windows 98 boots,
+        // so LaunchBox reports the exit before the emulator has shown its window.
+        var session = CreateSession();
+        _processes.Add(CmdPid, LaunchBoxPid, @"C:\Windows\System32\cmd.exe", Start.AddMilliseconds(100));
+        Run(session, _time, TimeSpan.FromSeconds(1));
+        _processes.Add(EmulatorPid, CmdPid, DosboxX98, Start.AddSeconds(1));
+        session.Tick();
+        _processes.Kill(CmdPid);
+        session.LaunchBoxReportedExit();
+        Run(session, _time, TimeSpan.FromSeconds(5));
+        Assert.False(session.IsEnded);
+
+        _windows.Add(new WindowInfo
+        {
+            Handle = GameWindow,
+            ProcessId = EmulatorPid,
+            ClassName = "SDL_app",
+            Title = "DOSBox-X",
+            Bounds = new PixelRect(1400, 480, 640, 480),
+            IsVisible = true,
+            HasFrame = true,
+        });
+        Run(session, _time, TimeSpan.FromSeconds(3));
+        Assert.Equal(GameSessionState.Placed, session.State);
+        Assert.Equal("DOSBox-X", session.EmulatorName);
+
+        _processes.Kill(EmulatorPid);
+        _windows.Remove(GameWindow);
+        Run(session, _time, TimeSpan.FromSeconds(3));
+        Assert.True(session.IsEnded);
+    }
+
+    [Fact]
+    public void A_leftover_process_without_a_window_does_not_hold_the_session_after_launchbox_reports_exit()
+    {
+        var session = CreateSession(options: FastOptions with { WindowSearchTimeout = TimeSpan.FromSeconds(5) });
+        _processes.Add(CmdPid, LaunchBoxPid, @"C:\Windows\System32\cmd.exe", Start.AddMilliseconds(100));
+        _processes.Add(EmulatorPid, CmdPid, @"C:\Tools\helper.exe", Start.AddMilliseconds(200));
+        session.Tick();
+        _processes.Kill(CmdPid);
+        session.LaunchBoxReportedExit();
+
+        Run(session, _time, TimeSpan.FromSeconds(4));
+        Assert.False(session.IsEnded);
+        Run(session, _time, TimeSpan.FromSeconds(3));
+        Assert.True(session.IsEnded);
+    }
+
+    [Fact]
     public void Ends_when_all_game_processes_exit_even_if_crash_means_no_exit_event()
     {
         var session = CreateSession();
