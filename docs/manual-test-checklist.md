@@ -107,6 +107,11 @@ for a moment. That includes the console window, the emulator window, and fullscr
 - [ ] Repeat with Big Box.
 - [ ] With the app running, open a second eXo collection's LaunchBox. It moves to the frontend
       monitor, and no second copy of the app starts.
+- [ ] Open the LaunchBox of **every** eXo collection once, including ones on older LaunchBox versions
+      (eXoWin3x ships LaunchBox 11.9 on .NET Core 3.1; eXoDREAMM and eXoScummVM ship 13.1x on .NET 6).
+      For each, the app's log shows `Plugin event "FrontendStarted" from <that folder>`, and a game
+      launched from it opens on the game monitor. (Up to 0.4.13 the plugin did not load in LaunchBox
+      13.1x and older.)
 - [ ] Exit the app while LaunchBox is open, then launch a game. The app starts, and the game still
       opens on the game monitor.
 - [ ] Turn off "Start automatically when LaunchBox starts", exit the app, then open LaunchBox. The
@@ -120,6 +125,9 @@ for a moment. That includes the console window, the emulator window, and fullscr
 - [ ] With LaunchBox **open**, update the app, then launch a game without restarting LaunchBox.
       `%APPDATA%\LaunchBoxMonitorPicker\logs\plugin-loader.log` says "Plugin runtime updated from
       <old> to <new>", and the app's log shows the new plugin version for that launch.
+- [ ] Updating from 0.4.x to 1.0.0: after each LaunchBox has been closed once with the app running,
+      `Plugins\LaunchBoxMonitorPicker\LaunchBoxMonitorPicker.LaunchBoxPlugin.dll` in it is version
+      1.1.0 (the .NET Core 3.1 loader; 0.4.x installed 1.0.0).
 - [ ] Portable copy: the check shows a link to the release page instead of installing.
 - [ ] Offline: the check reports that it could not check, and nothing breaks.
 - [ ] When already up to date, the check says so.
