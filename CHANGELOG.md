@@ -6,6 +6,38 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-11-30
+
+First stable release.
+
+LaunchBox Monitor Picker opens LaunchBox (or Big Box) on one monitor and every game you launch on
+another, such as a CRT, fullscreen and above that monitor's taskbar, for eXoDOS, the other eXo
+collections and any LaunchBox platform and emulator. What 1.0 does:
+
+- **Games open only on the game monitor**, never on the main screen first, through a window-creation
+  hook scoped to the game LaunchBox starts (since 0.3.0; it replaced the primary-display switch, which
+  rearranged other windows on multi-monitor setups and is now an experimental option, off by default).
+- **Fullscreen is redirected to the game monitor**: DOSBox's own fullscreen (eXo's default) becomes a
+  borderless window covering the game monitor, at its resolution; the main screen's resolution and
+  layout are never touched.
+- **Everything is restored when the game exits**, including after a crash (display changes are
+  journaled).
+- **Per-platform and per-game overrides** (game monitor, LaunchBox monitor, a specific monitor, or
+  don't move; windowed or fullscreen), plus emulator rules.
+- **Starts with LaunchBox** through the plugin, lives in the tray, and finds every LaunchBox install,
+  including one per eXo collection.
+- **In-app updater** that checks the installer against the release's SHA-256 checksum and also updates
+  the LaunchBox plugin without closing LaunchBox.
+
+Headline fixes on the way to 1.0:
+
+- **Stutter in routed DOSBox games (0.4.12).** The app re-read every display mode of every monitor
+  twice per 150 ms while a game ran, holding the display lock the mouse cursor needs. Measured in
+  Quest for Glory I's character selection with constant mouse movement: emulator stalls over 5 ms
+  dropped from 344–460 to 3–11 per 10 seconds, sound dropouts from 53–61 to 0–1.
+- **Games no longer appear on the main screen first (0.3.0)**, and DOSBox fullscreen on a secondary
+  monitor is no longer black (0.3.1).
+
 ### Fixed
 
 - **The plugin now loads in every LaunchBox from 11.x to 14.x.** It runs inside LaunchBox's own
@@ -300,7 +332,8 @@ All notable changes to this project are documented here. The format follows
 - Rolling log files in `%APPDATA%\LaunchBoxMonitorPicker\logs`.
 - CI on Windows; an Inno Setup installer and a portable zip on tagged releases.
 
-[Unreleased]: https://github.com/Drakey83/launchbox-monitor-picker/compare/v0.4.13...HEAD
+[Unreleased]: https://github.com/Drakey83/launchbox-monitor-picker/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/Drakey83/launchbox-monitor-picker/releases/tag/v1.0.0
 [0.4.13]: https://github.com/Drakey83/launchbox-monitor-picker/releases/tag/v0.4.13
 [0.4.12]: https://github.com/Drakey83/launchbox-monitor-picker/releases/tag/v0.4.12
 [0.4.11]: https://github.com/Drakey83/launchbox-monitor-picker/releases/tag/v0.4.11

@@ -173,12 +173,12 @@ loader and runtime in its `plugin` subfolder.
 To package a release: install [Inno Setup 6](https://jrsoftware.org/isinfo.php), then run:
 
 ```powershell
-./build/package.ps1 -Version 0.1.0
+./build/package.ps1 -Version 1.0.0
 ```
 
 Add `-SkipInstaller` to build only the portable zip. Output goes to `artifacts/`.
 
-Pushing a tag like `v0.1.0` runs the Release workflow. It builds, tests, packages and publishes a
+Pushing a tag like `v1.0.0` runs the Release workflow. It builds, tests, packages and publishes a
 GitHub Release. Versions follow [Semantic Versioning](https://semver.org); see
 [CHANGELOG.md](CHANGELOG.md).
 

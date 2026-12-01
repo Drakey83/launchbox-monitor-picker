@@ -1,6 +1,6 @@
 name: Release
 
-# Push a tag like v0.1.0 to build, test and publish a GitHub Release with an installer and a portable zip.
+# Push a tag like v1.0.0 to build, test and publish a GitHub Release with an installer and a portable zip.
 on:
   push:
     tags: ['v*.*.*']

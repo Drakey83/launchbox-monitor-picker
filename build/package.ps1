@@ -3,8 +3,8 @@
   Publishes the app (self-contained, win-x64) and builds the portable zip and the Inno Setup installer.
 
 .EXAMPLE
-  ./build/package.ps1 -Version 0.1.0
-  ./build/package.ps1 -Version 0.1.0 -SkipInstaller   # portable zip only (no Inno Setup needed)
+  ./build/package.ps1 -Version 1.0.0
+  ./build/package.ps1 -Version 1.0.0 -SkipInstaller   # portable zip only (no Inno Setup needed)
 #>
 param(
     [Parameter(Mandatory)] [string] $Version,
