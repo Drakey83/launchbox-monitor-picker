@@ -118,12 +118,11 @@ Only launches that go through LaunchBox with the plugin installed are routed. Ru
 directly is not detected. This is by design: without the plugin there is no reliable way to tell a
 game from any other program.
 
-## Updates need a public repository
+## Updates need GitHub to be reachable
 
-The in-app updater reads `https://api.github.com/repos/Drakey83/launchbox-monitor-picker/releases`
-without signing in, so the repository must be public. While it is private, **Check for updates**
-says the release list cannot be read; download new versions from the Releases page while signed
-in to GitHub instead. Version 0.1.0 has no updater, so install 0.2.0 by hand once.
+The in-app updater reads the public release list from GitHub without signing in. If GitHub can't be
+reached (offline, blocked by a firewall), **Check for updates** says so; download new versions from
+the Releases page instead. Version 0.1.0 has no updater, so install a later version by hand once.
 
 ## The plugin can only start the app once it has been run
 
@@ -134,14 +133,14 @@ from its new location.
 
 ## Other programs' mouse hooks while a DOSBox game has focus
 
-eXo's DOSBox (SDL 1.2) reads the mouse through DirectInput. In real fullscreen DirectInput takes the
-mouse exclusively; as a window on the game monitor it shares it, and then every mouse event is handed
-from DOSBox's main thread to every other program's low-level mouse hook (docks, overlays, mouse
-utilities), waiting for each. That froze DOSBox for up to ~120 ms at a time (stuttering music and
-game speed). So, while a routed SDL 1.2 game has focus, its DirectInput mouse hook no longer hands
-mouse events on, the same as exclusive fullscreen. Programs that watch the mouse with a global hook
-(for example a dock that magnifies under the cursor) do not see mouse movement until you switch away
-from the game. Keyboard hooks are not affected.
+eXo's DOSBox (SDL 1.2) reads the mouse through DirectInput, which installs a mouse hook. While a routed
+SDL 1.2 game has focus, that hook does not hand mouse events on to other programs' mouse hooks, the
+same as DirectInput's exclusive mode in real fullscreen. Programs that watch the mouse with a global
+hook (for example a dock that magnifies under the cursor) do not see mouse movement until you switch
+away from the game. Keyboard hooks are not affected.
+
+This was added in 0.4.11 while hunting the stutter. It turned out not to be the cause (that was the
+monitor scan below, fixed in 0.4.12); it stays because it is harmless and matches fullscreen.
 
 ## Many monitors and monitor scans (fixed in 0.4.12)
 
