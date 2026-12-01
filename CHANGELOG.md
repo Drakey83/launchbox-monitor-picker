@@ -14,6 +14,8 @@ All notable changes to this project are documented here. The format follows
   eXoWin3x, eXoScummVM, eXoDREAMM) were not routed. The plugin now targets .NET Core 3.1, which every
   LaunchBox version can load. A new test checks the plugin against the real runtime of each installed
   LaunchBox.
+- The plugin loader in LaunchBox's Plugins folder is now version 1.1.0, so the app replaces the old
+  .NET 8 loader (1.0.0) in every LaunchBox the next time that LaunchBox is closed.
 
 ### Changed
 

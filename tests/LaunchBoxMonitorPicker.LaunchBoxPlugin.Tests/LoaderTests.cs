@@ -182,7 +182,8 @@ public sealed class LoaderTests : IDisposable
     {
         var loader = typeof(MonitorPickerPluginLoader).Assembly;
         Assert.Equal("LaunchBoxMonitorPicker.LaunchBoxPlugin", loader.GetName().Name);
-        Assert.Equal(new Version(1, 0, 0, 0), loader.GetName().Version);
+        // Bumped only when the loader itself changes; 1.1.0 = .NET Core 3.1 build replacing the .NET 8 one.
+        Assert.Equal(new Version(1, 1, 0, 0), loader.GetName().Version);
         Assert.True(typeof(MonitorPickerPluginLoader).IsPublic);
         Assert.NotNull(typeof(MonitorPickerPluginLoader).GetConstructor(Type.EmptyTypes));
         Assert.True(typeof(IGameLaunchingPlugin).IsAssignableFrom(typeof(MonitorPickerPluginLoader)));
