@@ -1,6 +1,7 @@
 # LaunchBox Monitor Picker
 
 [![CI](https://github.com/Drakey83/launchbox-monitor-picker/actions/workflows/ci.yml/badge.svg)](https://github.com/Drakey83/launchbox-monitor-picker/actions/workflows/ci.yml)
+[![Downloads](https://img.shields.io/github/downloads/Drakey83/launchbox-monitor-picker/total)](https://github.com/Drakey83/launchbox-monitor-picker/releases)
 
 <img src="docs/icon.png" width="64" align="right" alt="" />
 
