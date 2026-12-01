@@ -127,6 +127,13 @@ public sealed record AppSettings
     /// <summary>Write debug-level log entries.</summary>
     public bool DebugLogging { get; init; }
 
+    /// <summary>
+    /// Troubleshooting: measure DOSBox (SDL 1.2) games while they run (frame timing, emulation stalls,
+    /// sound dropouts, where a stalled game is stuck) and write it to game-timing.log every 10 seconds.
+    /// Off by default.
+    /// </summary>
+    public bool GameTimingLog { get; init; }
+
     /// <summary>Default presentation for games with no override.</summary>
     public WindowPresentation DefaultPresentation { get; init; } = WindowPresentation.Fullscreen;
 

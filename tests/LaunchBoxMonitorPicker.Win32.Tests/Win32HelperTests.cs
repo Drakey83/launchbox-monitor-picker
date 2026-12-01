@@ -165,6 +165,8 @@ public class WindowCreationGuardTests
         Assert.Contains("LONG x, y, width, height;", source, StringComparison.Ordinal);
         Assert.Contains("ULONGLONG expiresTick;", source, StringComparison.Ordinal);
         Assert.Contains("#define LAUNCH_TARGET_MAGIC 0x504D424C", source, StringComparison.Ordinal);
+        Assert.Contains("L\"LBMP_DIAGNOSTICS\"", source, StringComparison.Ordinal);
+        Assert.Equal("LBMP_DIAGNOSTICS", LaunchBoxMonitorPicker.Core.Routing.LaunchEnvironment.Diagnostics);
         Assert.Contains(WindowCreationGuard.SharedBlockName.Replace(@"\", @"\\", StringComparison.Ordinal), source, StringComparison.Ordinal);
     }
 

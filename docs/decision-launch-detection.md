@@ -309,3 +309,28 @@ LaunchBox, waited for the app to copy the new file, and opened LaunchBox again.
 - A new version is picked up only in `OnBeforeGameLaunching`, when no launch is in progress (the old
   version's After/Exited calls have already run). A file that fails to load, for example half
   written mid-update, leaves the running version in place, and the loader tries again at the next launch.
+
+## Addendum 4 (2026-11-30): stutter in routed DOSBox games, and how it was found
+
+**Symptom:** music and game speed stuttered in eXo DOSBox games on the game monitor, worst while the
+mouse moved (Quest for Glory I character selection). With routing paused (DOSBox fullscreen on the
+primary display) it was smooth.
+
+**Wrong turns, each ruled out by measurement:** the cross-bitness global hook (now removed shortly
+after placement anyway), vsync (DOSBox waited ~0.1 ms per frame), the graphics adapter, timer
+resolution and power throttling, window size, DirectInput's mouse hook (removing it broke the mouse
+and did not remove the stalls).
+
+**How it was found:** the hook gained optional measurements (now **Measure DOSBox games while they
+run**, off by default): emulator input-check gaps, time inside window-message handling, sound
+dropouts, and a sampler that records where the emulator thread is stuck. They showed the stalls inside
+Windows' handling of WM_MOUSEMOVE. A controlled comparison in the same scene with the same mouse
+input then showed the stalls only while the app was routing the game.
+
+**Cause:** `GetMonitors()` enumerated every display mode of every monitor and queried DisplayConfig on
+each call, and a running game session called it twice per 150 ms tick. On the five-monitor test PC
+that is ~600 driver calls, 30–60 ms per scan, under the display lock the cursor needs.
+
+**Fix (0.4.12):** `MonitorSnapshotCache` keeps the last scan and repeats it only when a cheap layout
+signature (positions, work areas, current modes, ~0.05 ms) changes, or after 5 minutes. Result in the
+same scene: 344–460 stalls over 5 ms per 10 s down to 3–11; sound dropouts 53–61 down to 0–1.

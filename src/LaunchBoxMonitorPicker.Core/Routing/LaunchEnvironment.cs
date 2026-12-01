@@ -20,10 +20,13 @@ public static class LaunchEnvironment
     /// <summary>The game monitor's GDI device name, so the hook can redirect display-mode changes to it.</summary>
     public const string GameDevice = "LBMP_GAME_DEVICE";
 
+    /// <summary>"1" turns on the hook's game timing measurements (game-timing.log); absent = off.</summary>
+    public const string Diagnostics = "LBMP_DIAGNOSTICS";
+
     /// <summary>Inset from the monitor's corner, so the window's title bar is on the monitor too.</summary>
     public const int Inset = 32;
 
-    public static IReadOnlyDictionary<string, string?> For(MonitorInfo target)
+    public static IReadOnlyDictionary<string, string?> For(MonitorInfo target, bool gameTimingLog = false)
     {
         ArgumentNullException.ThrowIfNull(target);
         var position = $"{target.Bounds.X + Inset},{target.Bounds.Y + Inset}";
@@ -37,6 +40,9 @@ public static class LaunchEnvironment
 
             [GameRect] = $"{target.Bounds.X},{target.Bounds.Y},{target.Bounds.Width},{target.Bounds.Height}",
             [GameDevice] = target.GdiDeviceName,
+
+            // Cleared when off, so a value left in LaunchBox's environment is never inherited.
+            [Diagnostics] = gameTimingLog ? "1" : null,
         };
     }
 }

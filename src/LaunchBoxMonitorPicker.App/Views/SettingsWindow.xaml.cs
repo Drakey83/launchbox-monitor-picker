@@ -87,6 +87,7 @@ public partial class SettingsWindow : Window
         StartWithLaunchBox.IsChecked = s.StartWithLaunchBox;
         StartFrontend.IsChecked = s.StartFrontendOnLaunch;
         DebugLogging.IsChecked = s.DebugLogging;
+        GameTimingLog.IsChecked = s.GameTimingLog;
         IncludePreReleases.IsChecked = s.IncludePreReleaseUpdates;
         LaunchBoxPath.Text = s.LaunchBoxPath;
         UseBigBox.IsChecked = s.UseBigBox;
@@ -223,6 +224,7 @@ public partial class SettingsWindow : Window
                 StartWithLaunchBox = StartWithLaunchBox.IsChecked == true,
                 StartFrontendOnLaunch = StartFrontend.IsChecked == true,
                 DebugLogging = DebugLogging.IsChecked == true,
+                GameTimingLog = GameTimingLog.IsChecked == true,
                 IncludePreReleaseUpdates = IncludePreReleases.IsChecked == true,
                 LaunchBoxPath = LaunchBoxPath.Text.Trim(),
                 UseBigBox = UseBigBox.IsChecked == true,

@@ -43,6 +43,7 @@
 
             <TextBlock Text="Logging" Style="{StaticResource Subheading}" />
             <CheckBox x:Name="DebugLogging" Content="Detailed (debug) logging" />
+            <CheckBox x:Name="GameTimingLog" Content="Measure DOSBox games while they run (game-timing.log, for troubleshooting stutter)" />
             <StackPanel Orientation="Horizontal" Margin="0,4">
               <Button Content="Open log folder" Click="OnOpenLogs" />
               <TextBlock x:Name="LogPathText" Margin="10,0,0,0" VerticalAlignment="Center" Style="{StaticResource Hint}" />

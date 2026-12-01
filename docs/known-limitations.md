@@ -18,12 +18,13 @@ other SDL 1.2 forks. These are most eXoDOS games.
 
 **What the app does:**
 
-- With **Open games directly on the game monitor** on (the default), the game monitor *is* the
-  primary display while the game runs, so DOSBox's own fullscreen opens there.
+- In fullscreen (eXo's default), the window-creation hook turns DOSBox's fullscreen request into a
+  borderless window that covers the game monitor at its resolution, so the game fills the monitor
+  (since 0.3.1). DOSBox still believes it is fullscreen.
 - In windowed mode, the window is centred on the game monitor with a black, click-through
   backdrop, so it looks fullscreen, letterboxed.
-- For a bigger picture, pick a larger window size in eXo's setup, or enable the game monitor
-  resolution switch (for example 640x480).
+- For a bigger windowed picture, pick a larger window size in eXo's setup, or enable the game
+  monitor resolution switch (for example 640x480).
 
 ## Opening games directly on the game monitor (solved in 0.3.0)
 
@@ -141,3 +142,13 @@ game speed). So, while a routed SDL 1.2 game has focus, its DirectInput mouse ho
 mouse events on, the same as exclusive fullscreen. Programs that watch the mouse with a global hook
 (for example a dock that magnifies under the cursor) do not see mouse movement until you switch away
 from the game. Keyboard hooks are not affected.
+
+## Many monitors and monitor scans (fixed in 0.4.12)
+
+Reading the full monitor setup (names from DisplayConfig and every display mode of every monitor)
+goes through the graphics driver under Windows' display lock, which the mouse cursor also needs. On a
+five-monitor PC with ~600 modes one scan takes 30–60 ms. Up to 0.4.11 the app did this twice every
+150 ms while a game ran, which froze DOSBox games whenever the mouse moved. The scan is now done once
+and repeated only when the display layout changes (or every 5 minutes). If a game ever stutters only
+while routed, turn on **Measure DOSBox games while they run** and attach `game-timing.log` to a bug
+report.

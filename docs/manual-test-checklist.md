@@ -57,6 +57,10 @@ for a moment. That includes the console window, the emulator window, and fullscr
 - [ ] Launch a **non-eXo** platform: RetroArch or MAME if installed. Same checks.
 - [ ] While a game runs: alt-tab to LaunchBox and back. The game stays on its monitor, and
       LaunchBox does not move.
+- [ ] **Smoothness:** in Quest for Glory I (SCI, eXoDOS) go to character selection and move the mouse
+      constantly for a minute. Music and game speed stay smooth. With **Measure DOSBox games while
+      they run** on, `game-timing.log` shows single-digit "window messages over 5 ms" per 10 seconds
+      and almost no dropouts (0.4.11: 300–460 and 50–60).
 - [ ] Exit the game. The primary display, taskbar and desktop icons return to normal. LaunchBox is
       where it was, and other open windows are where they were.
 

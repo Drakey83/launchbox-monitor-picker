@@ -411,7 +411,7 @@ public sealed class RoutingEngine : IDisposable
         // Tell emulators to open on the game monitor (re-read: a primary switch moves coordinates).
         var target = _monitors.GetMonitors().FirstOrDefault(m =>
             string.Equals(m.DevicePath, plan.Target.DevicePath, StringComparison.OrdinalIgnoreCase)) ?? plan.Target;
-        return new LaunchAck { Environment = LaunchEnvironment.For(target) };
+        return new LaunchAck { Environment = LaunchEnvironment.For(target, settings.GameTimingLog) };
     }
 
     /// <summary>Display changes a session holds. Taken under _gate, released outside it.</summary>

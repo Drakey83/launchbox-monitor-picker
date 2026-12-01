@@ -38,6 +38,10 @@ static void PatchModuleImports(HMODULE module, const char *fromDll, const Redire
 
 static BOOL g_active;
 static BOOL g_consoleHost;
+/* Game timing measurements (game-timing.log): only when the user turned them on in Settings, which
+   makes the app add LBMP_DIAGNOSTICS=1 to the game's environment. Off: none of the measuring
+   redirects are installed and nothing is written. */
+static BOOL g_diagnostics;
 
 /* Layout of the shared block the app writes (keep in sync with LaunchTargetPublisher.cs). */
 #pragma pack(push, 4)
@@ -85,6 +89,7 @@ static BOOL ReadConfiguration(void)
     n = GetEnvironmentVariableW(L"LBMP_GAME_DEVICE", g_deviceW, 32);
     if (n == 0 || n >= 32) g_deviceW[0] = 0;
     WideCharToMultiByte(CP_ACP, 0, g_deviceW, -1, g_deviceA, 32, NULL, NULL);
+    g_diagnostics = GetEnvironmentVariableW(L"LBMP_DIAGNOSTICS", buffer, 96) == 1 && buffer[0] == L'1';
     return TRUE;
 }
 
@@ -949,8 +954,11 @@ static int __cdecl HookSdlPollEvent(void *event)
     g_lastPoll = now;
     if (ElapsedMs(now.QuadPart - g_emuWindowStart.QuadPart) >= 10000.0)
     {
-        WriteEmulationLine(ElapsedMs(now.QuadPart - g_emuWindowStart.QuadPart) / 1000.0);
-        WriteSamples();
+        if (g_diagnostics)
+        {
+            WriteEmulationLine(ElapsedMs(now.QuadPart - g_emuWindowStart.QuadPart) / 1000.0);
+            WriteSamples();
+        }
         g_emuWindowStart = now;
     }
     {
@@ -1148,11 +1156,14 @@ static void PatchModule(HMODULE module, const Redirect *redirects, int count)
     PatchModuleImports(module, "user32.dll", redirects, count);
     if (RealSdlSetVideoMode == NULL) return;
     sdl[n].name = "SDL_SetVideoMode"; sdl[n++].hook = (void *)HookSdlSetVideoMode;
-    if (RealSdlGlSwapBuffers != NULL) { sdl[n].name = "SDL_GL_SwapBuffers"; sdl[n++].hook = (void *)HookSdlGlSwapBuffers; }
     if (RealSdlPollEvent != NULL) { sdl[n].name = "SDL_PollEvent"; sdl[n++].hook = (void *)HookSdlPollEvent; }
-    if (RealSdlDelay != NULL) { sdl[n].name = "SDL_Delay"; sdl[n++].hook = (void *)HookSdlDelay; }
-    if (RealSdlLockAudio != NULL) { sdl[n].name = "SDL_LockAudio"; sdl[n++].hook = (void *)HookSdlLockAudio; }
-    if (RealSdlOpenAudio != NULL) { sdl[n].name = "SDL_OpenAudio"; sdl[n++].hook = (void *)HookSdlOpenAudio; }
+    if (g_diagnostics)
+    {
+        if (RealSdlGlSwapBuffers != NULL) { sdl[n].name = "SDL_GL_SwapBuffers"; sdl[n++].hook = (void *)HookSdlGlSwapBuffers; }
+        if (RealSdlDelay != NULL) { sdl[n].name = "SDL_Delay"; sdl[n++].hook = (void *)HookSdlDelay; }
+        if (RealSdlLockAudio != NULL) { sdl[n].name = "SDL_LockAudio"; sdl[n++].hook = (void *)HookSdlLockAudio; }
+        if (RealSdlOpenAudio != NULL) { sdl[n].name = "SDL_OpenAudio"; sdl[n++].hook = (void *)HookSdlOpenAudio; }
+    }
     PatchModuleImports(module, "SDL.dll", sdl, n);
 }
 
@@ -1173,6 +1184,9 @@ static void RedirectDisplayModes(void)
         { "MoveWindow", (void *)HookMoveWindow },
         { "CreateWindowExA", (void *)HookCreateWindowExA },
         { "CreateWindowExW", (void *)HookCreateWindowExW },
+    };
+    static const Redirect messageTiming[] =
+    {
         { "PeekMessageA", (void *)HookPeekMessageA },
         { "PeekMessageW", (void *)HookPeekMessageW },
         { "GetMessageA", (void *)HookGetMessageA },
@@ -1228,6 +1242,7 @@ static void RedirectDisplayModes(void)
     {
         if (modules[i] == user32 || modules[i] == self) continue;
         PatchModule(modules[i], redirects, (int)(sizeof(redirects) / sizeof(redirects[0])));
+        if (g_diagnostics) PatchModuleImports(modules[i], "user32.dll", messageTiming, (int)(sizeof(messageTiming) / sizeof(messageTiming[0])));
     }
     PatchDirectInput();
 }
@@ -1262,7 +1277,7 @@ LRESULT CALLBACK LbmpCbtProc(int code, WPARAM wParam, LPARAM lParam)
         if (InterlockedExchange(&patched, 1) == 0)
         {
             RedirectDisplayModes();
-            if (RealSdlPollEvent != NULL) StartSampler();
+            if (RealSdlPollEvent != NULL && g_diagnostics) StartSampler();
         }
 
         int x = cs->x, y = cs->y, cx = cs->cx, cy = cs->cy;

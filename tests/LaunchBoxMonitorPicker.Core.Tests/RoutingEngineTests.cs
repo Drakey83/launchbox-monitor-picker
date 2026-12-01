@@ -412,6 +412,30 @@ public sealed class LaunchEnvironmentEngineTests : IDisposable
         var env = LaunchEnvironment.For(game);
         Assert.Equal("3872,-268", env[LaunchEnvironment.SdlWindowPosition]);
     }
+
+    [Fact]
+    public void Game_timing_measurements_are_off_unless_turned_on_in_settings()
+    {
+        Assert.False(new AppSettings().GameTimingLog);
+        var game = TestMonitors.Make("BBB0002", 3840, -300, 1280, 1024);
+
+        // Off: the variable is cleared (never inherited from an earlier launch).
+        var off = LaunchEnvironment.For(game);
+        Assert.True(off.ContainsKey(LaunchEnvironment.Diagnostics));
+        Assert.Null(off[LaunchEnvironment.Diagnostics]);
+
+        Assert.Equal("1", LaunchEnvironment.For(game, gameTimingLog: true)[LaunchEnvironment.Diagnostics]);
+    }
+
+    [Fact]
+    public void Engine_passes_the_game_timing_setting_to_the_game()
+    {
+        var monitors = new FakeMonitorService { Monitors = TestMonitors.FiveMonitorSetup() };
+        var settings = new AppSettings { GameMonitor = MonitorRef.From(monitors.Monitors[2]), GameTimingLog = true };
+        using var engine = Engine(monitors, settings);
+        var ack = engine.HandleMessage(new LaunchEventMessage { Kind = LaunchEventKind.BeforeLaunch, LaunchBoxProcessId = 1 });
+        Assert.Equal("1", ack.Environment[LaunchEnvironment.Diagnostics]);
+    }
 }
 
 public sealed class WindowCreationGuardEngineTests : IDisposable

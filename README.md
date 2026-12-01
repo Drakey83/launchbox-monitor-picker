@@ -5,17 +5,18 @@
 <img src="docs/icon.png" width="64" align="right" alt="" />
 
 Opens **LaunchBox** on one monitor and makes every game you launch open on another monitor, such
-as a CRT, fullscreen, covering that monitor's taskbar. When the game exits, everything goes back
-the way it was.
+as a CRT, fullscreen, covering that monitor's taskbar. Games open **only** on that monitor, never on
+your main screen first, and your main screen's resolution and layout are never touched. When the
+game exits, everything goes back the way it was.
 
 It works with **eXoDOS, eXoWin3x, eXoWin9x, eXoScummVM, eXoDREAMM** and any other LaunchBox
 platform. It isn't tied to DOSBox: it handles whatever emulator LaunchBox starts, including
 DOSBox 0.74, DOSBox ECE, DOSBox Staging, DOSBox-X, ScummVM, RetroArch, MAME, 86Box, PCBox and
 DREAMM.
 
-It runs only on your computer: no telemetry and no ads. Some antivirus programs flag window hooks in
-general; the hook is open source (`native/hook`) and only acts on the game LaunchBox starts. The only network connection it ever makes
-is when you click **Check for updates**.
+It runs only on your computer: no telemetry and no ads. The only network connection it ever makes
+is when you click **Check for updates**. Some antivirus programs flag window hooks in general; the
+hook is open source (`native/hook`) and only acts on the game LaunchBox starts.
 
 ## Screenshots
 
@@ -45,11 +46,18 @@ marked but never chosen for you.
      eXo's DOSBox fullscreen setting works on a CRT and your main screen's resolution is never
      touched.
 
-   The hook does nothing in any other program, and it is removed when the game ends.
-3. **Fullscreen.** The app makes the game fullscreen on the game monitor (or keeps it windowed, if you
-   prefer) and keeps it above that monitor's taskbar.
+   The hook does nothing in any other program. The system-wide part of it is removed a few seconds
+   after the game is on the game monitor (the game keeps placing its own windows), so it never slows
+   down other programs, and it is fully gone when the game ends.
+3. **Fullscreen.** DOSBox's own fullscreen only works on the primary display, so when an emulator asks
+   for fullscreen it gets a borderless window that covers the game monitor exactly. It still thinks it
+   is fullscreen. The app keeps the game above that monitor's taskbar (or keeps it windowed, if you
+   prefer).
 4. **When the game exits,** anything the app changed is restored. Your display layout is never
    changed, and LaunchBox is never touched while a game runs.
+
+While a game runs the app only does cheap checks; the full monitor scan (which goes through the
+graphics driver) is done once and repeated only when the display layout actually changes.
 
 Monitors are identified by their hardware ID (EDID and device path), not by Windows' display
 numbers, so unplugging a monitor or updating a driver doesn't mix them up. Nothing assumes a
@@ -108,7 +116,7 @@ Settings are saved in `%APPDATA%\LaunchBoxMonitorPicker\settings.json`.
 
 | Tab | What you can change |
 |---|---|
-| General | Start automatically when LaunchBox starts (on by default). Fullscreen or windowed by default. Open games directly on the game monitor (primary-display switch, on by default). Keep the game on its monitor. How long to wait for the game window. Start with Windows (off by default). Start LaunchBox with the app. Debug logging. |
+| General | Start automatically when LaunchBox starts (on by default). Fullscreen or windowed by default. Keep the game on its monitor. How long to wait for the game window. Start with Windows (off by default). Start LaunchBox with the app. Debug logging, and measuring DOSBox games while they run (both off by default). An experimental primary-display switch (off by default; not recommended, it can rearrange other windows). |
 | Monitors | Frontend and game monitors, with Test buttons. Optional resolution switch for the game monitor while a game runs, for example 640x480 at 60 Hz on a CRT (off by default, always restored, even after a crash). |
 | LaunchBox | Which LaunchBox or Big Box to start. Install, update or remove the plugin in each detected LaunchBox. |
 | Overrides | Per platform or per game: open on the game monitor, the LaunchBox monitor, a specific monitor, or don't move it at all. Each can be windowed or fullscreen. |
@@ -117,12 +125,13 @@ Settings are saved in `%APPDATA%\LaunchBoxMonitorPicker\settings.json`.
 
 ### Tips for eXo collections
 
-- eXo's DOSBox 0.74 builds can't be resized by another program. With the primary-display switch on
-  they open on the game monitor and are shown full screen, letterboxed. For a bigger picture,
-  choose a larger window size in eXo's setup, or enable the game monitor resolution switch
-  (for example 640x480 on a CRT).
-- If an eXo game shows a text menu before it starts (install, language), answer it as usual. The
-  app waits for the real game window.
+- Leave eXo's DOSBox setting on **fullscreen** (eXo's default): the game then fills the game monitor.
+  Windowed works too; Settings → LaunchBox has the same switch as eXo's own setup.
+- eXo's DOSBox 0.74 builds can't be resized by another program while windowed; such a window is
+  centred on the game monitor on black, letterboxed.
+- If an eXo game shows a question before it starts (language, "change these options? Y/N"), answer
+  it as usual. The app waits for the real game window.
+- When a DOSBox game has captured the mouse, press Ctrl+F10 (DOSBox) or Alt+Tab to get it back.
 
 ## Logs and reporting problems
 
@@ -130,6 +139,11 @@ Logs are in `%APPDATA%\LaunchBoxMonitorPicker\logs`. Use **Open Log Folder** in 
 there. Turn on debug logging in Settings for more detail, reproduce the problem, then attach the
 newest log file to a
 [bug report](https://github.com/Drakey83/launchbox-monitor-picker/issues/new?template=bug_report.yml).
+
+For stutter or slowdown in DOSBox games, also turn on **Measure DOSBox games while they run** in
+Settings → General, play for a minute, and attach `game-timing.log` from the same folder. Every 10
+seconds it records the game's frame timing, emulator stalls, sound dropouts and, when the emulator is
+stuck, where.
 
 See [docs/known-limitations.md](docs/known-limitations.md) for what can't be done and why.
 

@@ -6,6 +6,17 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.4.13] - 2026-11-30
+
+### Changed
+
+- The game measurements added while hunting the stutter are now a setting, **Measure DOSBox games
+  while they run** (Settings → General, off by default). When it is off, the hook installs none of
+  its measuring parts and writes nothing.
+- Documentation brought up to date: how fullscreen on the game monitor works, eXo tips, the
+  monitor-scan fix, how to report stutter, and the experimental primary-display switch (off by
+  default). New screenshots.
+
 ## [0.4.12] - 2026-11-30
 
 ### Fixed
@@ -273,7 +284,8 @@ All notable changes to this project are documented here. The format follows
 - Rolling log files in `%APPDATA%\LaunchBoxMonitorPicker\logs`.
 - CI on Windows; an Inno Setup installer and a portable zip on tagged releases.
 
-[Unreleased]: https://github.com/Drakey83/launchbox-monitor-picker/compare/v0.4.12...HEAD
+[Unreleased]: https://github.com/Drakey83/launchbox-monitor-picker/compare/v0.4.13...HEAD
+[0.4.13]: https://github.com/Drakey83/launchbox-monitor-picker/releases/tag/v0.4.13
 [0.4.12]: https://github.com/Drakey83/launchbox-monitor-picker/releases/tag/v0.4.12
 [0.4.11]: https://github.com/Drakey83/launchbox-monitor-picker/releases/tag/v0.4.11
 [0.4.10]: https://github.com/Drakey83/launchbox-monitor-picker/releases/tag/v0.4.10
