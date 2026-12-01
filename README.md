@@ -33,6 +33,11 @@ marked but never chosen for you.
 
 ![Settings, General tab](docs/screenshots/settings-general.png)
 
+**LaunchBox tab.** Every LaunchBox install is found, including one per eXo collection. Install or
+update the plugin in each, and switch eXo's DOSBox between fullscreen and windowed.
+
+![Settings, LaunchBox tab: each detected LaunchBox with its plugin status](docs/screenshots/settings-launchbox.png)
+
 ## How it works
 
 1. **The plugin.** A small LaunchBox plugin tells the app when a game is about to start, when it has
