@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Developer tool, not shipped: launches games the way LaunchBox and the plugin do and records
+       where each emulator's windows end up. See README.md next to this file. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <!-- System.Drawing, for the screenshot of the game monitor at the end of each case. -->
+    <UseWindowsForms>true</UseWindowsForms>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\LaunchBoxMonitorPicker.Core\LaunchBoxMonitorPicker.Core.csproj" />
+    <ProjectReference Include="..\..\src\LaunchBoxMonitorPicker.Win32\LaunchBoxMonitorPicker.Win32.csproj" />
+  </ItemGroup>
+
+</Project>

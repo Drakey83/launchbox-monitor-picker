@@ -22,6 +22,23 @@ All notable changes to this project are documented here. The format follows
   fullscreen off (ScummVM then also saved `fullscreen=false`). The fullscreen hotkey is no longer sent
   to an emulator that went fullscreen by itself earlier in the same game, and otherwise only after
   the window has stayed windowed on the game monitor for 1.5 seconds.
+- **DREAMM games whose own saved setting is windowed stayed in a window with a title bar.** DREAMM keeps
+  a fullscreen setting per game that wins over eXo's `-option window/fullscreen=true` (Day of the
+  Tentacle, Loom and others are windowed in eXo's own DREAMM configuration). Its window, kept on the
+  game monitor by the creation hook, was exactly the monitor's size, and the app took that for
+  fullscreen. Fullscreen now means covering the monitor *without a frame*; a framed window is made
+  fullscreen with the emulator's own hotkey (or borderless). This applies to every emulator.
+- **86Box and PCBox were stretched instead of fullscreen**, with their menu bar and status bar on the
+  game monitor and the picture shrinking whenever Windows 98 changed resolution. They now use their
+  own fullscreen (Ctrl+Alt+PgUp), which scales the guest screen to the game monitor. PCBox's
+  "Entering fullscreen mode" notice, which it shows on every eXo launch, is confirmed automatically
+  (only that notice, only right after the hotkey).
+
+### Added
+
+- **Launch harness** (`tools/LaunchHarness`, for developers): launches games the way LaunchBox and
+  the plugin do, against the running app, and records where every window ends up, with a screenshot of
+  the game monitor. Used to check all 31 eXo emulator builds; see its README.
 
 ## [1.0.0] - 2026-11-30
 

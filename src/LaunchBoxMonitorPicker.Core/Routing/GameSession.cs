@@ -102,6 +102,11 @@ public sealed class GameSession
     private long _launchBoxExitedTicks; // UTC ticks; 0 until LaunchBox reports the exit (set from the pipe thread)
     private bool _loggedHandOff;
     private bool _fullscreensItself; // a window of this game filled the game monitor without our hotkey
+    private DateTimeOffset? _fullscreenHotkeySentAt;
+    private readonly Dictionary<nint, int> _noticePresses = [];
+
+    /// <summary>How long after the fullscreen hotkey the emulator's fullscreen notice is confirmed.</summary>
+    private static readonly TimeSpan NoticeWindow = TimeSpan.FromSeconds(15);
     private volatile bool _suspended;
     private bool _sizeLocked;
     private IDisposable? _backdrop;
@@ -217,6 +222,8 @@ public sealed class GameSession
             return;
         }
 
+        ConfirmFullscreenNotice(now);
+
         switch (State)
         {
             case GameSessionState.WaitingForWindow:
@@ -238,6 +245,40 @@ public sealed class GameSession
             case GameSessionState.Ended:
             default:
                 break;
+        }
+    }
+
+    /// <summary>
+    /// 86Box/PCBox show "Entering fullscreen mode" (with OK) when their fullscreen hotkey is used, and
+    /// with eXo's freshly copied config they show it every time. It is a result of our hotkey, so it is
+    /// confirmed here: only a window of the game, with exactly a title the profile lists, shortly after
+    /// the hotkey, at most a few presses each.
+    /// </summary>
+    private void ConfirmFullscreenNotice(DateTimeOffset now)
+    {
+        var titles = _game?.Profile?.FullscreenNoticeTitles;
+        if (_fullscreenHotkeySentAt is not { } sentAt || titles is not { Count: > 0 } || now - sentAt > NoticeWindow)
+        {
+            return;
+        }
+
+        foreach (var window in _windows.GetTopLevelWindows())
+        {
+            if (!window.IsVisible || !_tracker.TrackedProcessIds.Contains(window.ProcessId) ||
+                !titles.Contains(window.Title, StringComparer.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            var presses = _noticePresses.GetValueOrDefault(window.Handle);
+            if (presses >= 3)
+            {
+                continue;
+            }
+
+            _noticePresses[window.Handle] = presses + 1;
+            _logger.LogInformation("[{Game}] Confirming the emulator's '{Title}' notice", Title, window.Title);
+            _windows.PressEnter(window.Handle);
         }
     }
 
@@ -330,7 +371,7 @@ public sealed class GameSession
         _moveAttempts = 0;
 
         // Already exactly where we want it (e.g. emulator remembered its position)?
-        if (_wantFullscreen && window.Bounds.ApproximatelyEquals(target.Bounds))
+        if (_wantFullscreen && IsFullscreenOn(window, target))
         {
             _fullscreensItself = true;
             Transition(GameSessionState.Placed, "window already fills the game monitor");
@@ -427,7 +468,7 @@ public sealed class GameSession
         }
 
         // The emulator went fullscreen on the game monitor by itself while being placed.
-        if (_wantFullscreen && !_usingBorderless && window.Bounds.ApproximatelyEquals(target.Bounds))
+        if (_wantFullscreen && !_usingBorderless && IsFullscreenOn(window, target))
         {
             _fullscreensItself = true;
             Transition(GameSessionState.Placed, "emulator went fullscreen on the game monitor by itself");
@@ -456,6 +497,7 @@ public sealed class GameSession
                 var hotkey = _game?.Profile?.Hotkey ?? FullscreenHotkey.None;
                 if (hotkey != FullscreenHotkey.None && _windows.SendHotkey(window.Handle, hotkey))
                 {
+                    _fullscreenHotkeySentAt = now;
                     Transition(GameSessionState.AwaitingNativeFullscreen, $"sent {hotkey} for the emulator's own fullscreen");
                     return;
                 }
@@ -514,7 +556,7 @@ public sealed class GameSession
             return;
         }
 
-        if (window.Bounds.ApproximatelyEquals(target.Bounds))
+        if (IsFullscreenOn(window, target))
         {
             Transition(GameSessionState.Placed, "emulator is fullscreen on the game monitor");
             return;
@@ -695,6 +737,14 @@ public sealed class GameSession
         return _monitors.GetMonitors().FirstOrDefault(m =>
             string.Equals(m.DevicePath, _plan.Target.DevicePath, StringComparison.OrdinalIgnoreCase));
     }
+
+    /// <summary>
+    /// Fullscreen means covering the whole monitor without a frame. A framed window of exactly the
+    /// monitor's size is still a window with a title bar: DREAMM opens like that for games whose own
+    /// saved setting is windowed, after the creation hook keeps its oversized window on the game monitor.
+    /// </summary>
+    private static bool IsFullscreenOn(WindowInfo window, MonitorInfo monitor) =>
+        !window.HasFrame && window.Bounds.ApproximatelyEquals(monitor.Bounds);
 
     private MonitorInfo? MonitorFilledBy(PixelRect bounds) =>
         _monitors.GetMonitors().FirstOrDefault(m => bounds.ApproximatelyEquals(m.Bounds));

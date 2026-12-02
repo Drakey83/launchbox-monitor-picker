@@ -332,6 +332,8 @@ public sealed class RoutingEngineConcurrencyTests : IDisposable
         public bool SetTopmost(nint handle, bool topmost) => true;
 
         public bool SendHotkey(nint handle, FullscreenHotkey hotkey) => true;
+
+        public bool PressEnter(nint handle) => true;
     }
 
     [Fact]

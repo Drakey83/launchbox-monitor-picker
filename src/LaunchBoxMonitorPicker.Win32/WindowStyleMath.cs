@@ -35,6 +35,9 @@ internal static class WindowStyleMath
     /// <summary>A single key event: virtual key, whether it is an extended key, and whether it is a release.</summary>
     public readonly record struct KeyEvent(ushort VirtualKey, bool Extended, bool KeyUp);
 
+    /// <summary>Enter pressed and released (a dialog's default button).</summary>
+    public static IReadOnlyList<KeyEvent> EnterKey { get; } = [new(VK_RETURN, false, false), new(VK_RETURN, false, true)];
+
     /// <summary>Presses modifiers, presses and releases the key, then releases modifiers in reverse order.</summary>
     public static IReadOnlyList<KeyEvent> KeySequence(FullscreenHotkey hotkey)
     {

@@ -115,9 +115,12 @@ public sealed class Win32WindowService : IWindowService
         SetWindowPos(backdrop, gameWindow, bounds.X, bounds.Y, bounds.Width, bounds.Height, SWP_NOACTIVATE | SWP_FRAMECHANGED | SWP_NOOWNERZORDER);
     }
 
-    public bool SendHotkey(nint handle, FullscreenHotkey hotkey)
+    public bool SendHotkey(nint handle, FullscreenHotkey hotkey) => SendKeys(handle, WindowStyleMath.KeySequence(hotkey), hotkey.ToString());
+
+    public bool PressEnter(nint handle) => SendKeys(handle, WindowStyleMath.EnterKey, "Enter");
+
+    private bool SendKeys(nint handle, IReadOnlyList<WindowStyleMath.KeyEvent> sequence, string what)
     {
-        var sequence = WindowStyleMath.KeySequence(hotkey);
         if (sequence.Count == 0 || !IsWindow(handle) || IsHungAppWindow(handle))
         {
             return false;
@@ -125,7 +128,7 @@ public sealed class Win32WindowService : IWindowService
 
         if (!EnsureForeground(handle))
         {
-            _logger.LogDebug("Could not bring {Handle:X} to the foreground; not sending {Hotkey}", handle, hotkey);
+            _logger.LogDebug("Could not bring {Handle:X} to the foreground; not sending {Keys}", handle, what);
             return false;
         }
 

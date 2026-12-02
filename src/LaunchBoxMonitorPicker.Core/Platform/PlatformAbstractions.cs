@@ -82,6 +82,12 @@ public interface IWindowService
     /// returns false if it could not be made the foreground window (keys would go elsewhere).
     /// </summary>
     bool SendHotkey(nint handle, FullscreenHotkey hotkey);
+
+    /// <summary>
+    /// Presses Enter in a dialog (its default button). Only used for an emulator's own notice that
+    /// the fullscreen hotkey just caused, such as 86Box/PCBox's "Entering fullscreen mode".
+    /// </summary>
+    bool PressEnter(nint handle);
 }
 
 /// <summary>One entry of a process snapshot.</summary>

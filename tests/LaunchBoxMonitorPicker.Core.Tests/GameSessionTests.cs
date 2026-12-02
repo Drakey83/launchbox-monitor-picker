@@ -67,7 +67,7 @@ public class GameSessionTests
         };
     }
 
-    private void LaunchEmulator(string exePath, PixelRect bounds, string cls = "SDL_app")
+    private void LaunchEmulator(string exePath, PixelRect bounds, string cls = "SDL_app", bool hasFrame = true)
     {
         _processes.Add(CmdPid, LaunchBoxPid, @"C:\Windows\System32\cmd.exe", Start.AddMilliseconds(100));
         _processes.Add(EmulatorPid, CmdPid, exePath, Start.AddMilliseconds(500));
@@ -79,7 +79,7 @@ public class GameSessionTests
             Title = "DOSBox",
             Bounds = bounds,
             IsVisible = true,
-            HasFrame = true,
+            HasFrame = hasFrame,
             IsForeground = true,
         });
     }
@@ -98,9 +98,12 @@ public class GameSessionTests
     private const string Dosbox074 = @"E:\eXoDOS\eXoDOS\eXo\emulators\dosbox\DOSBox.exe";
     private const string Staging = @"E:\eXoDOS\eXoDOS\eXo\emulators\dosbox\staging0.81.0a\dosbox.exe";
 
-    /// <summary>SDL 2 behaviour: fullscreen fills whichever monitor the window is on.</summary>
-    private PixelRect? Sdl2Fullscreen(WindowInfo w, FullscreenHotkey key) =>
-        _monitors.Monitors.First(m => m.Bounds.Contains(w.Bounds.Center.X, w.Bounds.Center.Y)).Bounds;
+    /// <summary>SDL 2 behaviour: fullscreen fills whichever monitor the window is on, without a frame.</summary>
+    private PixelRect? Sdl2Fullscreen(WindowInfo w, FullscreenHotkey key)
+    {
+        _windows.Update(w.Handle, x => x with { HasFrame = false });
+        return _monitors.Monitors.First(m => m.Bounds.Contains(w.Bounds.Center.X, w.Bounds.Center.Y)).Bounds;
+    }
 
     [Fact]
     public void Sdl1_dosbox_is_moved_borderless_onto_the_crt()
@@ -238,7 +241,7 @@ public class GameSessionTests
     public void Window_already_fullscreen_on_target_is_left_alone()
     {
         var session = CreateSession();
-        LaunchEmulator(Dosbox074, Crt.Bounds);
+        LaunchEmulator(Dosbox074, Crt.Bounds, hasFrame: false);
         Run(session, _time, TimeSpan.FromSeconds(2));
         Assert.Equal(GameSessionState.Placed, session.State);
         Assert.Equal([$"Topmost {GameWindow} True"], _windows.Calls);
@@ -391,7 +394,7 @@ public class GameSessionTests
         // and opens the game in a new, briefly small window that goes fullscreen on its own. Alt+Enter
         // would toggle it back to a window, so it must not be sent.
         var session = CreateSession();
-        LaunchEmulator(ScummVm, Crt.Bounds);
+        LaunchEmulator(ScummVm, Crt.Bounds, hasFrame: false);
         Run(session, _time, TimeSpan.FromSeconds(1));
         Assert.Equal(GameSessionState.Placed, session.State);
 
@@ -410,6 +413,72 @@ public class GameSessionTests
         Assert.Equal(GameSessionState.Placed, session.State);
         Assert.Equal(Crt.Bounds, _windows.Get(gameWindow).Bounds);
         Assert.DoesNotContain(_windows.Calls, c => c.StartsWith("Hotkey", StringComparison.Ordinal));
+    }
+
+    private const string Dreamm = @"E:\eXoDOS\eXoDOS\eXo\emulators\DREAMM\3.01\dreamm.exe";
+
+    [Fact]
+    public void A_framed_window_the_size_of_the_game_monitor_is_not_taken_for_fullscreen()
+    {
+        // From a real run: DREAMM opens a game whose own saved setting is windowed; the creation hook
+        // keeps its oversized window on the CRT, so it is exactly the CRT's size but has a title bar.
+        var session = CreateSession();
+        LaunchEmulator(Dreamm, Crt.Bounds);
+        _windows.OnHotkey = Sdl2Fullscreen;
+
+        Run(session, _time, TimeSpan.FromSeconds(5));
+
+        Assert.Contains($"Hotkey {GameWindow} AltEnter", _windows.Calls);
+        Assert.Equal(GameSessionState.Placed, session.State);
+        Assert.False(_windows.Get(GameWindow).HasFrame);
+        Assert.Equal(Crt.Bounds, _windows.Get(GameWindow).Bounds);
+    }
+
+    [Fact]
+    public void Pcbox_goes_fullscreen_with_its_own_hotkey_and_its_fullscreen_notice_is_confirmed()
+    {
+        // From a real run: PCBox (Qt) goes fullscreen on the monitor its window is on after Ctrl+Alt+PgUp,
+        // then shows "Entering fullscreen mode" with an OK button on top of the game.
+        const nint notice = 0x40;
+        var session = CreateSession();
+        LaunchEmulator(@"E:\eXoDOS\eXoDOS\eXo\emulators\PCBox\PCBox.exe", new PixelRect(1400, 480, 730, 456), "Qt51516QWindowIcon");
+        _windows.OnHotkey = (w, k) =>
+        {
+            _windows.Add(new WindowInfo
+            {
+                Handle = notice, ProcessId = EmulatorPid, ClassName = "Qt51516QWindowIcon", Title = "Entering fullscreen mode",
+                Bounds = new PixelRect(Crt.Bounds.X + 330, Crt.Bounds.Y + 300, 359, 146), IsVisible = true, HasFrame = true, IsOwned = true,
+            });
+            return Sdl2Fullscreen(w, k);
+        };
+
+        Run(session, _time, TimeSpan.FromSeconds(5));
+
+        Assert.Contains($"Hotkey {GameWindow} CtrlAltPageUp", _windows.Calls);
+        Assert.Contains($"Enter {notice}", _windows.Calls);
+        Assert.Equal(GameSessionState.Placed, session.State);
+        Assert.Equal(Crt.Bounds, _windows.Get(GameWindow).Bounds);
+        Assert.DoesNotContain($"RemoveFrame {GameWindow}", _windows.Calls);
+    }
+
+    [Fact]
+    public void Other_dialogs_of_the_game_are_never_confirmed()
+    {
+        var session = CreateSession();
+        LaunchEmulator(@"E:\eXoDOS\eXoDOS\eXo\emulators\PCBox\PCBox.exe", new PixelRect(1400, 480, 730, 456), "Qt51516QWindowIcon");
+        _windows.OnHotkey = (w, k) =>
+        {
+            _windows.Add(new WindowInfo
+            {
+                Handle = 0x41, ProcessId = EmulatorPid, Title = "Are you sure you want to exit?", IsVisible = true, IsOwned = true,
+                Bounds = new PixelRect(Crt.Bounds.X + 330, Crt.Bounds.Y + 300, 359, 146),
+            });
+            return Sdl2Fullscreen(w, k);
+        };
+
+        Run(session, _time, TimeSpan.FromSeconds(5));
+
+        Assert.DoesNotContain(_windows.Calls, c => c.StartsWith("Enter", StringComparison.Ordinal));
     }
 
     [Fact]

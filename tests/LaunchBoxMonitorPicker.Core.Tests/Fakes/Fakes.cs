@@ -184,6 +184,24 @@ public sealed class FakeWindowService : IWindowService
 
         return true;
     }
+
+    /// <summary>What a dialog does when Enter is pressed in it (default: closes).</summary>
+    public Action<nint>? OnEnter { get; set; }
+
+    public bool PressEnter(nint handle)
+    {
+        Calls.Add($"Enter {handle}");
+        if (OnEnter is null)
+        {
+            _windows.Remove(handle);
+        }
+        else
+        {
+            OnEnter(handle);
+        }
+
+        return true;
+    }
 }
 
 public sealed class FakeBackdropService : IBackdropService

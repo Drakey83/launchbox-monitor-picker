@@ -50,6 +50,13 @@ public sealed record EmulatorProfile
     /// <summary>Hotkey that toggles the emulator's own fullscreen (also used to leave fullscreen on the wrong monitor).</summary>
     public FullscreenHotkey Hotkey { get; init; } = FullscreenHotkey.None;
 
+    /// <summary>
+    /// Titles of notices the emulator shows when its fullscreen hotkey is used (86Box/PCBox: "Entering
+    /// fullscreen mode", every launch, because eXo copies a fresh config each time). The app confirms
+    /// them with Enter right after it sent the hotkey, so the game is not left behind a dialog.
+    /// </summary>
+    public List<string> FullscreenNoticeTitles { get; init; } = [];
+
     public bool Enabled { get; init; } = true;
 
     public bool MatchesExecutable(string executablePath)
@@ -129,10 +136,14 @@ public sealed record EmulatorProfile
         },
         new()
         {
+            // Qt: the window holds a menu bar and status bar, and resizes itself with the guest's video
+            // mode, so stretching it is not fullscreen. Their own fullscreen (Ctrl+Alt+PgUp) uses the
+            // monitor the window is on and scales the guest screen to it.
             Name = "86Box / PCBox",
             ExecutablePatterns = ["86box*.exe", "pcbox*.exe"],
-            Fullscreen = FullscreenMethod.Borderless,
+            Fullscreen = FullscreenMethod.NativeHotkey,
             Hotkey = FullscreenHotkey.CtrlAltPageUp,
+            FullscreenNoticeTitles = ["Entering fullscreen mode"],
         },
         new()
         {
